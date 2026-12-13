@@ -54,16 +54,15 @@ Nada se muestra con valores de ejemplo: si un dato no existe todavía, el campo 
 
 ## 6. Estructura
 
+Las propiedades estándar siguen en `src/natural-pitch-filter.cpp` (solo se agrega el botón "Abrir editor") y los presets en `src/audio/presets.hpp`. El editor va aparte:
+
 ```
-src/ui/
-├── properties.cpp            # Propiedades estándar de OBS + botón "Abrir editor"
-├── presets.cpp
-└── editor/                   # Opcional, se activa con ENABLE_EDITOR=ON
-    ├── editor-dialog.cpp
-    ├── level-meter.cpp
-    ├── response-graph.cpp    # Curva de EQ / envolvente de formantes
-    ├── telemetry-buffer.hpp  # Buffer SPSC audio → UI
-    └── style.qss
+src/ui/editor/                # Opcional, se activa con ENABLE_EDITOR=ON
+├── editor-dialog.cpp
+├── level-meter.cpp
+├── response-graph.cpp        # Curva de EQ / envolvente de formantes
+├── telemetry-buffer.hpp      # Buffer SPSC audio → UI
+└── style.qss
 ```
 
 ## 7. Plan
