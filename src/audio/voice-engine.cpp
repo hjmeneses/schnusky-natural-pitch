@@ -36,6 +36,19 @@ float on(unsigned mask, unsigned bit)
 	return (mask & bit) ? 0.0f : 1.0f;
 }
 
+constexpr double kHpfHz = 70.0;
+constexpr double kHpfQ = 0.7071;
+
+// Same clamps for the live filters and the editor's curve
+void set_shelf(Biquad &b, double fs, double hz, double db)
+{
+	b.set_low_shelf(fs, std::clamp(hz, 60.0, 400.0), db, 0.8);
+}
+
+void set_bell(Biquad &b, double fs, double hz, double db)
+{
+	b.set_peak(fs, std::clamp(hz, 1500.0, std::min(8000.0, fs * 0.45)), 0.9, db);
+}
 } // namespace
 
 // Spec 4.2: 0 % -> 0 dB, 35 % -> +3, 70 % -> +5, 100 % -> +6 (linear in dB)
@@ -127,7 +140,7 @@ void VoiceEngine::reset()
 	on_comp_.reset(on(b, kBypassComp));
 	on_lim_.reset(on(b, kBypassLim));
 
-	hpf_.set_highpass(sample_rate_, 70.0, 0.7071);
+	hpf_.set_highpass(sample_rate_, kHpfHz, kHpfQ);
 	counter_ = 0;
 	refresh_coefs();
 }
@@ -179,10 +192,25 @@ void VoiceEngine::refresh_coefs()
 	on_lim_.set_target(on(b, kBypassLim));
 
 	// EQ coefficients follow the smoothed values (they are advanced per sample in process)
-	const double nyq_guard = sample_rate_ * 0.45;
-	shelf_.set_low_shelf(sample_rate_, std::clamp<double>(shelf_hz_.value(), 60.0, 400.0), shelf_db_.value(), 0.8);
-	bell_.set_peak(sample_rate_, std::clamp<double>(bell_hz_.value(), 1500.0, std::min(8000.0, nyq_guard)), 0.9,
-		       bell_db_.value());
+	set_shelf(shelf_, sample_rate_, shelf_hz_.value(), shelf_db_.value());
+	set_bell(bell_, sample_rate_, bell_hz_.value(), bell_db_.value());
+}
+
+double VoiceEngine::eq_response_db(const VoiceParams &p, double sample_rate, double f)
+{
+	double mag = 1.0;
+	if (!p.bypass_hpf) {
+		Biquad hpf;
+		hpf.set_highpass(sample_rate, kHpfHz, kHpfQ);
+		mag *= hpf.magnitude(sample_rate, f);
+	}
+	if (!p.bypass_eq) {
+		Biquad shelf, bell;
+		set_shelf(shelf, sample_rate, p.shelf_hz, depth_to_shelf_db(p.depth));
+		set_bell(bell, sample_rate, p.presence_hz, presence_to_bell_db(p.presence));
+		mag *= shelf.magnitude(sample_rate, f) * bell.magnitude(sample_rate, f);
+	}
+	return 20.0 * std::log10(std::max(mag, 1e-12));
 }
 
 float VoiceEngine::process(float in)

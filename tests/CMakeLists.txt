@@ -19,7 +19,8 @@ else()
 endif()
 
 add_executable(dsp-tests dsp/dsp-tests.cpp)
-target_link_libraries(dsp-tests PRIVATE snp-dsp)
+find_package(Threads REQUIRED)
+target_link_libraries(dsp-tests PRIVATE snp-dsp Threads::Threads)
 
 add_executable(offline-render ../tools/offline-render/main.cpp)
 target_link_libraries(offline-render PRIVATE snp-dsp)

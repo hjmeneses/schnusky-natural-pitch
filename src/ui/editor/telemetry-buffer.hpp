@@ -1,0 +1,97 @@
+#pragma once
+
+// Audio -> UI telemetry. Single producer (filter_audio), single consumer (the editor's QTimer).
+// Lock-free and allocation-free on the audio side: the audio thread never waits for the UI. If the UI
+// falls behind, new records are dropped instead of blocking.
+// No Qt or OBS here, so the DSP tests can exercise it.
+
+#include <array>
+#include <atomic>
+#include <cmath>
+#include <cstdint>
+
+namespace snp {
+
+struct TelemetryRecord {
+	float in_peak = 0.0f;  // linear
+	float in_rms = 0.0f;   // linear
+	float out_peak = 0.0f; // linear
+	float out_rms = 0.0f;  // linear
+	float gain_reduction_db = 0.0f;
+};
+
+class TelemetryBuffer {
+public:
+	static constexpr uint32_t kCapacity = 128; // power of two; ~2.7 s of 1024-frame blocks at 48 kHz
+
+	// The audio thread computes levels only while an editor is listening
+	void set_listening(bool on) { listening_.store(on, std::memory_order_relaxed); }
+	bool listening() const { return listening_.load(std::memory_order_relaxed); }
+
+	// Producer (audio thread). Returns false when full (record dropped).
+	bool push(const TelemetryRecord &r)
+	{
+		const uint32_t head = head_.load(std::memory_order_relaxed);
+		const uint32_t tail = tail_.load(std::memory_order_acquire);
+		if (head - tail >= kCapacity)
+			return false;
+		slots_[head & (kCapacity - 1)] = r;
+		head_.store(head + 1, std::memory_order_release);
+		return true;
+	}
+
+	// Consumer (UI thread)
+	bool pop(TelemetryRecord &out)
+	{
+		const uint32_t tail = tail_.load(std::memory_order_relaxed);
+		const uint32_t head = head_.load(std::memory_order_acquire);
+		if (tail == head)
+			return false;
+		out = slots_[tail & (kCapacity - 1)];
+		tail_.store(tail + 1, std::memory_order_release);
+		return true;
+	}
+
+private:
+	std::array<TelemetryRecord, kCapacity> slots_{};
+	std::atomic<uint32_t> head_{0};
+	std::atomic<uint32_t> tail_{0};
+	std::atomic<bool> listening_{false};
+};
+
+// Accumulates one OBS block on the audio thread, then pushes a single record
+class TelemetryAccumulator {
+public:
+	void add(float in, float out)
+	{
+		const float ai = in < 0 ? -in : in, ao = out < 0 ? -out : out;
+		if (ai > in_peak_)
+			in_peak_ = ai;
+		if (ao > out_peak_)
+			out_peak_ = ao;
+		in_sq_ += double(in) * in;
+		out_sq_ += double(out) * out;
+		++n_;
+	}
+
+	void flush(TelemetryBuffer &buf, float gain_reduction_db)
+	{
+		if (n_ == 0)
+			return;
+		TelemetryRecord r;
+		r.in_peak = in_peak_;
+		r.out_peak = out_peak_;
+		r.in_rms = float(std::sqrt(in_sq_ / n_));
+		r.out_rms = float(std::sqrt(out_sq_ / n_));
+		r.gain_reduction_db = gain_reduction_db;
+		buf.push(r);
+		*this = TelemetryAccumulator();
+	}
+
+private:
+	float in_peak_ = 0.0f, out_peak_ = 0.0f;
+	double in_sq_ = 0.0, out_sq_ = 0.0;
+	uint32_t n_ = 0;
+};
+
+} // namespace snp

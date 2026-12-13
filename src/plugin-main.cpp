@@ -5,6 +5,7 @@
 #include <plugin-support.h>
 
 void natural_pitch_register(void);
+void natural_pitch_unload(void);
 
 OBS_DECLARE_MODULE()
 OBS_MODULE_USE_DEFAULT_LOCALE(PLUGIN_NAME, "en-US")
@@ -23,5 +24,6 @@ bool obs_module_load(void)
 
 void obs_module_unload(void)
 {
+	natural_pitch_unload();
 	obs_log(LOG_INFO, "plugin unloaded");
 }

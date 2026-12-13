@@ -2,11 +2,13 @@
 
 #include "../../src/audio/presets.hpp"
 #include "../../src/audio/voice-engine.hpp"
+#include "../../src/ui/editor/telemetry-buffer.hpp"
 
 #include <cmath>
 #include <cstdio>
 #include <numbers>
 #include <random>
+#include <thread>
 #include <vector>
 
 namespace {
@@ -242,6 +244,84 @@ int main()
 		check(denormals == 0, "No denormals in the output", denormals);
 		check(peak <= std::pow(10.0f, -1.0f / 20.0f) + 1e-6f, "Output peak under the -1 dBFS ceiling",
 		      db(peak));
+	}
+
+	std::puts("-- Editor: EQ curve = the engine's filters");
+	{
+		snp::VoiceParams p = snp::preset_params(snp::Preset::Cinematic);
+		const double at30 = snp::VoiceEngine::eq_response_db(p, fs, 30.0);
+		const double at1k = snp::VoiceEngine::eq_response_db(p, fs, 1000.0);
+		const double at35 = snp::VoiceEngine::eq_response_db(p, fs, 3500.0);
+		check(at30 < -5.0, "Curve: subsonic HPF shows at 30 Hz", at30);
+		check(std::fabs(at1k) < 1.0, "Curve: ~flat at 1 kHz", at1k);
+		check(std::fabs(at35 - snp::presence_to_bell_db(p.presence)) < 0.5, "Curve: presence bell at 3.5 kHz",
+		      at35);
+		p.bypass_hpf = p.bypass_eq = true;
+		check(std::fabs(snp::VoiceEngine::eq_response_db(p, fs, 100.0)) < 1e-9, "Curve: bypassed = 0 dB",
+		      snp::VoiceEngine::eq_response_db(p, fs, 100.0));
+
+		// The engine itself, fed a 1 kHz sine with dynamics/saturation off, matches the curve
+		snp::VoiceParams q = snp::preset_params(snp::Preset::Cinematic);
+		q.bypass_saturation = q.bypass_compressor = q.bypass_limiter = true;
+		snp::VoiceEngine e;
+		e.set_params(q);
+		e.prepare(fs);
+		double in2 = 0, out2 = 0;
+		for (int i = 0; i < int(fs); ++i) {
+			const float x = 0.1f * float(std::sin(2 * std::numbers::pi * 250.0 * i / fs));
+			const float y = e.process(x);
+			if (i > int(fs / 2)) {
+				in2 += double(x) * x;
+				out2 += double(y) * y;
+			}
+		}
+		const double measured = 10.0 * std::log10(out2 / in2);
+		const double curve = snp::VoiceEngine::eq_response_db(q, fs, 250.0);
+		check(std::fabs(measured - curve) < 0.3, "Engine at 250 Hz matches the drawn curve (dB diff)",
+		      measured - curve);
+	}
+
+	std::puts("-- Editor: telemetry SPSC buffer");
+	{
+		snp::TelemetryBuffer buf;
+		snp::TelemetryRecord r;
+		check(!buf.pop(r), "Empty buffer pops nothing", 0);
+		int pushed = 0;
+		for (int i = 0; i < 200; ++i)
+			pushed += buf.push(snp::TelemetryRecord{float(i), 0, 0, 0, 0}) ? 1 : 0;
+		check(pushed == int(snp::TelemetryBuffer::kCapacity), "Full buffer drops instead of blocking", pushed);
+		buf.pop(r);
+		check(r.in_peak == 0.0f, "FIFO order", r.in_peak);
+		while (buf.pop(r)) {
+		}
+
+		// Two threads: every record arrives once, in order
+		constexpr int kN = 200000;
+		std::thread producer([&] {
+			for (int i = 0; i < kN;) {
+				if (buf.push(snp::TelemetryRecord{float(i), 0, 0, 0, 0}))
+					++i;
+			}
+		});
+		int expected = 0;
+		bool ordered = true;
+		while (expected < kN) {
+			if (buf.pop(r)) {
+				ordered = ordered && int(r.in_peak) == expected;
+				++expected;
+			}
+		}
+		producer.join();
+		check(ordered, "200k records across threads, none lost or reordered", expected);
+
+		snp::TelemetryAccumulator acc;
+		for (int i = 0; i < 1024; ++i)
+			acc.add(0.5f * (i % 2 ? 1.0f : -1.0f), 0.25f);
+		acc.flush(buf, 3.0f);
+		buf.pop(r);
+		check(std::fabs(r.in_rms - 0.5f) < 1e-6f && std::fabs(r.out_peak - 0.25f) < 1e-6f &&
+			      r.gain_reduction_db == 3.0f,
+		      "Accumulator: RMS, peak and GR of a block", r.in_rms);
 	}
 
 	std::printf("\n%s (%d failure%s)\n", failures ? "FAILED" : "ALL PASSED", failures, failures == 1 ? "" : "s");

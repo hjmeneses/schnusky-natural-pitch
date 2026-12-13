@@ -1,0 +1,79 @@
+#pragma once
+
+#include "../../audio/voice-engine.hpp"
+#include "telemetry-buffer.hpp"
+
+#include <obs-module.h>
+
+#include <QDialog>
+
+#include <functional>
+#include <memory>
+
+class QAbstractButton;
+class QButtonGroup;
+class QLabel;
+class QPushButton;
+class QSlider;
+class QSpinBox;
+class QTimer;
+class QWidget;
+
+namespace snp {
+
+class LevelMeter;
+class ResponseGraph;
+
+// Non-modal editor, one per filter instance. Reads and writes the filter's own obs_data_t (the single
+// source of truth), so it never drifts from the OBS properties.
+class EditorDialog : public QDialog {
+public:
+	EditorDialog(obs_source_t *filter, std::shared_ptr<TelemetryBuffer> telemetry, QWidget *parent);
+	~EditorDialog() override;
+
+protected:
+	void showEvent(QShowEvent *) override;
+	void hideEvent(QHideEvent *) override;
+
+private:
+	struct MacroRow {
+		const char *key;
+		QSlider *slider;
+		QSpinBox *spin;
+	};
+
+	QWidget *build_header();
+	QWidget *build_presets();
+	QWidget *build_macros();
+	QWidget *build_advanced();
+	QWidget *build_footer();
+
+	// Applies a change to a copy of the settings and hands it to obs_source_update.
+	// refresh_properties also asks OBS to rebuild its properties panel (not while dragging).
+	void write(const std::function<void(obs_data_t *)> &change, bool refresh_properties);
+	void sync_from_settings();
+	void on_tick();
+
+	obs_weak_source_t *weak_ = nullptr;
+	std::shared_ptr<TelemetryBuffer> telemetry_;
+	double sample_rate_ = 48000.0;
+	int tick_ = 0;
+	bool dragging_ = false;
+	bool graph_primed_ = false;
+
+	QTimer *timer_ = nullptr;
+	LevelMeter *meter_ = nullptr;
+	QButtonGroup *presets_ = nullptr;
+	MacroRow rows_[4] = {};
+	QPushButton *power_ = nullptr;
+	QAbstractButton *adv_toggle_ = nullptr;
+	QWidget *adv_body_ = nullptr;
+	ResponseGraph *graph_ = nullptr;
+	QLabel *protection_value_ = nullptr;
+	QLabel *latency_value_ = nullptr;
+	QLabel *gr_value_ = nullptr;
+	QLabel *ceiling_value_ = nullptr;
+	VoiceParams shown_;
+};
+
+} // namespace snp

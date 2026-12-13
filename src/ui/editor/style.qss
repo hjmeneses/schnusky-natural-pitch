@@ -1,0 +1,159 @@
+/* Schnusky Natural Pitch editor: dark background, mint accent, rounded corners */
+
+#snpEditor {
+	background: #0d1316;
+	color: #e6f1ee;
+}
+
+#snpEditor QLabel {
+	background: transparent;
+	color: #e6f1ee;
+}
+
+#card {
+	background: #11191c;
+	border: 1px solid #1f2a2f;
+	border-radius: 18px;
+}
+
+#title {
+	font-size: 26px;
+	font-weight: 700;
+	letter-spacing: 2px;
+}
+
+#subtitle {
+	color: #8aa29b;
+	font-size: 15px;
+}
+
+#power {
+	min-width: 96px;
+	min-height: 40px;
+	border-radius: 10px;
+	font-weight: 700;
+	font-size: 15px;
+	color: #8aa29b;
+	background: #1a2327;
+	border: 1px solid #2a363b;
+}
+
+#power:checked {
+	color: #e6fff6;
+	background: #127454;
+	border: 1px solid #34e0a1;
+}
+
+#preset {
+	min-height: 38px;
+	border-radius: 9px;
+	font-size: 14px;
+	color: #d5e3df;
+	background: #1a2327;
+	border: 1px solid #2a363b;
+}
+
+#preset:hover {
+	border-color: #3b5a52;
+}
+
+#preset:checked {
+	color: #ffffff;
+	font-weight: 600;
+	background: #135c45;
+	border: 1px solid #34e0a1;
+}
+
+#macroName {
+	font-size: 15px;
+	font-weight: 600;
+}
+
+#macroSub {
+	color: #8aa29b;
+	font-size: 12px;
+}
+
+#snpEditor QSlider::groove:horizontal {
+	height: 6px;
+	border-radius: 3px;
+	background: #2a3438;
+}
+
+#snpEditor QSlider::sub-page:horizontal {
+	border-radius: 3px;
+	background: #34e0a1;
+}
+
+#snpEditor QSlider::handle:horizontal {
+	width: 18px;
+	height: 18px;
+	margin: -6px 0;
+	border-radius: 9px;
+	background: #8ff7cf;
+	border: 2px solid #34e0a1;
+}
+
+#snpEditor QSpinBox {
+	min-height: 32px;
+	border-radius: 8px;
+	background: #141c20;
+	border: 1px solid #2a363b;
+	color: #e6f1ee;
+	font-size: 14px;
+	padding: 0 6px;
+}
+
+#snpEditor QSpinBox:focus {
+	border-color: #34e0a1;
+}
+
+#advanced {
+	background: #10171a;
+	border: 1px solid #1f2a2f;
+	border-radius: 12px;
+}
+
+#advTitle {
+	font-size: 15px;
+	font-weight: 600;
+}
+
+#advToggle {
+	background: transparent;
+	border: none;
+	min-width: 24px;
+	min-height: 24px;
+}
+
+#infoTable {
+	background: #141c20;
+	border: 1px solid #1f2a2f;
+	border-radius: 8px;
+	min-width: 230px;
+}
+
+#infoLabel, #infoValue {
+	padding: 8px 0;
+	border-bottom: 1px solid #1f2a2f;
+	font-size: 13px;
+}
+
+#infoValue {
+	color: #5ff5c0;
+	font-weight: 600;
+}
+
+#footer {
+	min-height: 34px;
+	min-width: 110px;
+	border-radius: 8px;
+	background: #1a2327;
+	border: 1px solid #2a363b;
+	color: #e6f1ee;
+	padding: 0 14px;
+}
+
+#footer:hover {
+	border-color: #3b5a52;
+}

@@ -55,6 +55,13 @@ public:
 	// Delay of the half-band pair, measured once in prepare() with an impulse
 	int halfband_delay() const { return halfband_delay_; }
 
+	// Compressor gain reduction right now, in dB (audio thread)
+	float gain_reduction_db() const { return compressor_.reduction_db(); }
+
+	// Static EQ response (HPF + shelf + bell) the engine settles to for these parameters, in dB at f.
+	// Built from the same biquads and clamps as process(), so the editor's curve is the real one.
+	static double eq_response_db(const VoiceParams &p, double sample_rate, double f);
+
 private:
 	void refresh_coefs();
 

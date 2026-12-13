@@ -72,6 +72,8 @@ src/ui/editor/                # Opcional, se activa con ENABLE_EDITOR=ON
 3. Se valida la compilación en Windows, macOS y Linux con Qt6 y `obs-frontend-api`.
 4. Se activa por defecto cuando sea estable.
 
+**Estado (2026-12-13):** pasos 1 y 2 hechos. El editor del Hito 1 (medidor de entrada y salida, presets, sliders, curva del EQ, protección vocal, latencia, reducción de ganancia y techo) compila con `ENABLE_EDITOR`. Los presets de CMake de este repo lo encienden para que el CI lo valide en los tres sistemas; la opción sigue en `OFF` para builds sin presets.
+
 ## 8. Riesgos
 
 | Riesgo | Mitigación |
