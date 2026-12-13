@@ -1,0 +1,82 @@
+#pragma once
+
+#include "biquad.hpp"
+#include "dynamics.hpp"
+#include "saturator.hpp"
+#include "smoothed-param.hpp"
+
+#include <atomic>
+
+namespace snp {
+
+// Macro controls, 0..1 except where noted. Written by the UI thread, read by the audio thread.
+struct VoiceParams {
+	float depth = 0.35f;
+	float naturalness = 0.90f;
+	float warmth = 0.15f;
+	float presence = 0.50f;
+
+	// Advanced
+	float shelf_hz = 160.0f;
+	float presence_hz = 3500.0f;
+	float comp_threshold_db = -22.0f;
+	float ceiling_db = -1.0f;
+	bool bypass_hpf = false;
+	bool bypass_eq = false;
+	bool bypass_saturation = false;
+	bool bypass_compressor = false;
+	bool bypass_limiter = false;
+};
+
+// What the macros turn into (pure functions, shared by the plugin and the tests)
+float depth_to_shelf_db(float depth);
+float depth_to_pitch_st(float depth); // Hito 2; Natural Depth does not use it yet
+float presence_to_bell_db(float presence);
+float naturalness_to_ratio(float naturalness);
+
+// Natural Depth chain (Hito 1): mono in, mono out, constant latency.
+// prepare() is the only place that may be slow; process() never allocates, locks or does I/O.
+class VoiceEngine {
+public:
+	void prepare(double sample_rate);
+	void reset();
+
+	// Any thread
+	void set_params(const VoiceParams &p);
+
+	// Audio thread
+	float process(float in);
+	void process(float *buf, int frames);
+
+	double sample_rate() const { return sample_rate_; }
+	int latency_samples() const;
+	double latency_ms() const { return 1000.0 * latency_samples() / sample_rate_; }
+
+	// Delay of the half-band pair, measured once in prepare() with an impulse
+	int halfband_delay() const { return halfband_delay_; }
+
+private:
+	void refresh_coefs();
+
+	// Parameters crossing threads: plain atomics, read once per sub-block
+	std::atomic<float> a_depth_{0.35f}, a_naturalness_{0.9f}, a_warmth_{0.15f}, a_presence_{0.5f};
+	std::atomic<float> a_shelf_hz_{160.0f}, a_presence_hz_{3500.0f};
+	std::atomic<float> a_threshold_{-22.0f}, a_ceiling_{-1.0f};
+	std::atomic<unsigned> a_bypass_{0};
+
+	double sample_rate_ = 48000.0;
+	int halfband_delay_ = 0;
+	int counter_ = 0;
+
+	SmoothedParam shelf_db_, bell_db_, warmth_, ratio_, threshold_, ceiling_, makeup_db_;
+	SmoothedParam shelf_hz_, bell_hz_;
+	// Crossfades for the per-stage bypasses (1 = stage on)
+	SmoothedParam on_hpf_, on_eq_, on_sat_, on_comp_, on_lim_;
+
+	Biquad hpf_, shelf_, bell_;
+	Saturator saturator_;
+	Compressor compressor_;
+	Limiter limiter_;
+};
+
+} // namespace snp

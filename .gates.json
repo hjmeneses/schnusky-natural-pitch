@@ -1,0 +1,15 @@
+{
+  "forbid": [
+    {
+      "why": "Nada bloqueante en el callback de audio: sin new/malloc, mutex ni E/S en el motor DSP",
+      "pattern": "\\b(new |malloc|calloc|realloc|std::vector|std::string|std::mutex|pthread_mutex|fopen|bfree|bmalloc)\\b",
+      "paths": [
+        "src/audio"
+      ],
+      "why_en": "Nothing blocking in the audio callback: no new/malloc, mutex or I/O in the DSP engine"
+    }
+  ],
+  "smoke": [
+    "filter:schnusky_natural_pitch_filter"
+  ]
+}

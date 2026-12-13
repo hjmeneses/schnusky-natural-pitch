@@ -8,3 +8,9 @@ out/
 CMakeUserPresets.json
 .DS_Store
 tests/audio-samples/*.wav
+
+# Plugin template
+.deps/
+release/
+cmake/.CMakeBuildNumber
+*.lock.json

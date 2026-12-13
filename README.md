@@ -6,14 +6,25 @@ Parte de **SchnuskySoft** — Independent Software Lab.
 
 ## Estado
 
-En especificación. Consulta [`docs/specs.md`](docs/specs.md).
+Hito 1 (Natural Depth) implementado, en pruebas. Consulta [`docs/specs.md`](docs/specs.md).
 
 ## Hitos
 
-1. **Natural Depth** — EQ, saturación y dinámica, sin cambio de pitch (≈ 2 ms de latencia).
-2. **Pitch Engine** — TD-PSOLA de 0 a −4 semitonos (≤ 30 ms objetivo).
+1. **Natural Depth** — EQ, saturación y dinámica, sin cambio de pitch (1.08 ms de latencia medida).
+2. **Pitch Engine** — TD-PSOLA de 0 a −4 semitonos (≈ 15–20 ms esperados, ≤ 30 ms objetivo).
 3. **Voice Awareness** — tratamiento distinto para vocales, consonantes y respiración.
 4. **Resonance y Creative** — ajuste de formantes y modo de hasta −12 semitonos.
+
+## Probar el DSP sin OBS
+
+```sh
+cmake -S tests -B build_tests
+cmake --build build_tests --config Release
+ctest --test-dir build_tests -C Release
+build_tests/Release/offline-render voz.wav salida.wav --preset cinematic
+```
+
+`offline-render` corre el mismo motor que el filtro y quita su retraso, así que la salida queda alineada con la entrada para comparar A/B. Con `--bypass` da la referencia sin procesar.
 
 ## Licencia
 
