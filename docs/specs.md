@@ -62,7 +62,7 @@ Entrada → Downmix mono → HPF subsónico → Low shelf (cuerpo)
 | Filtro subsónico | Biquad HPF, 60–80 Hz |
 | Cuerpo | Biquad low shelf, 100–250 Hz, dependiente de *Depth* |
 | Presencia | Biquad bell, 2–5 kHz, dependiente de *Presence* |
-| Calidez | Soft clipping (tanh o polinómico) con sobremuestreo 2× |
+| Calidez | Soft clipping (tanh o polinómico) con sobremuestreo 2× mediante filtros de medio banda IIR polifásicos (all-pass). Nada de FIR de fase lineal: su retardo de grupo se comería el presupuesto de 2 ms |
 | Dinámica | Compresor feed-forward con detector RMS |
 | Protección | Limitador de picos en la salida |
 
@@ -92,6 +92,8 @@ Entrada → Downmix mono → Ring buffer de análisis
 **Detalles:**
 
 - **YIN** con ventana mínima de 2 periodos del F0 más bajo permitido. F0 mínimo configurable: 70 Hz por defecto (≈ 28 ms de ventana a 48 kHz).
+- **El análisis no suma latencia.** YIN trabaja sobre el historial (audio ya recibido) y su estimación se aplica al grano actual: el F0 cambia lento comparado con un periodo. La ventana de YIN y el lookahead de PSOLA se superponen; no se suman.
+- **Presupuesto de latencia:** solo el medio grano de PSOLA es lookahead, o sea un periodo del F0 mínimo (≈ 14.3 ms a 70 Hz), más el margen del ring buffer para bloques de OBS. Total esperado ≈ 15–20 ms. Si YIN tuviera que ir adelantado (ventana centrada en el grano), serían ≈ 43 ms: por eso se descarta.
 - **Marcas de pitch** sincronizadas con el pico de energía de cada periodo para evitar fase rota.
 - **TD-PSOLA**: granos de 2 periodos con ventana Hann, recolocados al nuevo periodo. Los formantes se conservan de forma natural.
 - **Segmentos no sonoros**: pasan sin transformación, con la misma latencia que la ruta procesada.
