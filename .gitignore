@@ -1,0 +1,10 @@
+build/
+build_*/
+out/
+.vs/
+.vscode/
+.idea/
+*.user
+CMakeUserPresets.json
+.DS_Store
+tests/audio-samples/*.wav
