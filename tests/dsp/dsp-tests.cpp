@@ -194,11 +194,13 @@ double formant_peak(const std::vector<float> &x, double fs, size_t from, size_t 
 	return best_f;
 }
 
-std::vector<float> run_shifter(const std::vector<float> &x, double fs, float ratio, int *latency = nullptr)
+std::vector<float> run_shifter(const std::vector<float> &x, double fs, float ratio, int *latency = nullptr,
+			       float formant = 1.0f)
 {
 	snp::PsolaShifter sh;
 	sh.prepare(fs);
 	sh.set_ratio(ratio);
+	sh.set_formant(formant);
 	sh.reset();
 	std::vector<float> y(x.size());
 	for (size_t i = 0; i < x.size(); ++i)
@@ -576,6 +578,62 @@ int main()
 			ref += double(v[i - size_t(lat)]) * v[i - size_t(lat)];
 		}
 		check(10 * std::log10(err / ref + 1e-30) < -60.0, "Ratio 1: transparent (err dB)",
+		      10 * std::log10(err / ref + 1e-30));
+	}
+
+	std::puts("-- Resonance (Hito 4): formants without the pitch");
+	{
+		check(std::fabs(snp::resonance_to_formant(0.0f) - 1.0f) < 1e-6, "Resonance 0 % -> formants kept",
+		      snp::resonance_to_formant(0.0f));
+		check(std::fabs(snp::resonance_to_formant(1.0f) - 0.85f) < 1e-6, "Resonance 100 % -> formants -15 %",
+		      snp::resonance_to_formant(1.0f));
+
+		const double f0 = 110.0;
+		const auto v = synth_vowel(fs, f0, f0, 2.0);
+		const size_t from = size_t(fs * 0.5), len = size_t(fs);
+		const double f1_in = formant_peak(v, fs, from, len, 400, 900);
+		const double f2_in = formant_peak(v, fs, from, len, 900, 1500);
+		for (float st : {0.0f, -2.5f}) {
+			for (float k : {0.925f, 0.85f}) {
+				const float ratio = std::exp2(st / 12.0f);
+				const auto y = run_shifter(v, fs, ratio, nullptr, k);
+				const double got = median_f0(y, fs, 0.3);
+				char label[112];
+				std::snprintf(label, sizeof label, "%.1f st, formants x%.3f: F0 within 1 %% of %.1f Hz",
+					      st, k, f0 * ratio);
+				check(std::fabs(got / (f0 * ratio) - 1.0) < 0.01, label, got);
+				const double f1 = formant_peak(y, fs, from, len, 400, 900) / f1_in;
+				const double f2 = formant_peak(y, fs, from, len, 900, 1500) / f2_in;
+				std::snprintf(label, sizeof label,
+					      "%.1f st, formants x%.3f: F1 x%.3f, F2 x%.3f (within 3 %%)", st, k, f1,
+					      f2);
+				check(std::fabs(f1 / k - 1) < 0.03 && std::fabs(f2 / k - 1) < 0.03, label, f1);
+				double e_in = 0, e_out = 0;
+				for (size_t i = from; i < from + len; ++i) {
+					e_in += double(v[i]) * v[i];
+					e_out += double(y[i]) * y[i];
+				}
+				std::snprintf(label, sizeof label, "%.1f st, formants x%.3f: level within 2 dB", st, k);
+				check(std::fabs(10 * std::log10(e_out / e_in)) < 2.0, label,
+				      10 * std::log10(e_out / e_in));
+			}
+		}
+
+		// Unvoiced input keeps its spectrum: the formant factor only touches voiced grains
+		std::mt19937 rng(9);
+		std::normal_distribution<float> nd(0.0f, 0.1f);
+		std::vector<float> noise(static_cast<size_t>(fs));
+		for (float &x : noise)
+			x = nd(rng);
+		int lat = 0;
+		const auto yn = run_shifter(noise, fs, 1.0f, &lat, 0.85f);
+		double err = 0, ref = 0;
+		for (size_t i = size_t(fs * 0.2); i < noise.size(); ++i) {
+			const double d = yn[i] - noise[i - size_t(lat)];
+			err += d * d;
+			ref += double(noise[i - size_t(lat)]) * noise[i - size_t(lat)];
+		}
+		check(10 * std::log10(err / ref + 1e-30) < -40.0, "Noise with formants x0.85: untouched (err dB)",
 		      10 * std::log10(err / ref + 1e-30));
 	}
 

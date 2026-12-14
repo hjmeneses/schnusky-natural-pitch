@@ -156,6 +156,7 @@ obs_properties_t *get_properties(void *data)
 		const char *key, *label, *tip;
 	} macros[] = {
 		{key::depth, "Depth", "Depth.Tip"},
+		{key::resonance, "Resonance", "Resonance.Tip"},
 		{key::naturalness, "Naturalness", "Naturalness.Tip"},
 		{key::warmth, "Warmth", "Warmth.Tip"},
 		{key::presence, "Presence", "Presence.Tip"},

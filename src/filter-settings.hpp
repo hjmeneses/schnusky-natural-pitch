@@ -13,6 +13,7 @@ inline constexpr const char *kFilterId = "schnusky_natural_pitch_filter";
 namespace key {
 inline constexpr const char *preset = "preset";
 inline constexpr const char *depth = "depth";
+inline constexpr const char *resonance = "resonance";
 inline constexpr const char *naturalness = "naturalness";
 inline constexpr const char *warmth = "warmth";
 inline constexpr const char *presence = "presence";
@@ -31,8 +32,8 @@ inline constexpr const char *bypass_compressor = "bypass_compressor";
 inline constexpr const char *bypass_limiter = "bypass_limiter";
 } // namespace key
 
-// The four macro sliders, in the order both UIs show them
-inline constexpr const char *kMacroKeys[] = {key::depth, key::naturalness, key::warmth, key::presence};
+// The five macro sliders, in the order both UIs show them
+inline constexpr const char *kMacroKeys[] = {key::depth, key::resonance, key::naturalness, key::warmth, key::presence};
 
 VoiceParams read_params(obs_data_t *s);
 void set_defaults(obs_data_t *s);

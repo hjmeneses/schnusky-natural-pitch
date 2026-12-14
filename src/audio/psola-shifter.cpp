@@ -17,6 +17,7 @@ void PsolaShifter::prepare(double sample_rate, double f0_min_hz, double f0_max_h
 
 	yin_.prepare(sample_rate, f0_min_hz, f0_max_hz);
 	ratio_.prepare(sample_rate, 40.0);
+	formant_.prepare(sample_rate, 40.0);
 	mix_.prepare(sample_rate, 8.0);
 
 	for (int i = 0; i <= kHannSize + 1; ++i)
@@ -40,6 +41,7 @@ void PsolaShifter::reset()
 	last_half_ = static_cast<float>(unvoiced_hop_);
 	mix_target_ = 0.0f;
 	ratio_.reset(ratio_.target() > 0.0f ? ratio_.target() : 1.0f);
+	formant_.reset(formant_.target() > 0.0f ? formant_.target() : 1.0f);
 	mix_.reset(0.0f);
 }
 
@@ -50,6 +52,17 @@ float PsolaShifter::hann(int i, int len) const
 	const int k = static_cast<int>(u);
 	const float f = u - static_cast<float>(k);
 	return hann_[static_cast<size_t>(k)] + f * (hann_[static_cast<size_t>(k + 1)] - hann_[static_cast<size_t>(k)]);
+}
+
+float PsolaShifter::read(double pos) const
+{
+	// 4-point Catmull-Rom between the two samples around pos
+	const int mask = kRing - 1;
+	const long long i = static_cast<long long>(std::floor(pos));
+	const float f = static_cast<float>(pos - static_cast<double>(i));
+	const float a = ring_[static_cast<size_t>((i - 1) & mask)], b = ring_[static_cast<size_t>(i & mask)];
+	const float c = ring_[static_cast<size_t>((i + 1) & mask)], d = ring_[static_cast<size_t>((i + 2) & mask)];
+	return b + 0.5f * f * (c - a + f * (2.0f * a - 5.0f * b + 4.0f * c - d + f * (3.0f * (b - c) + d - a)));
 }
 
 void PsolaShifter::push_mark(long long pos, float period, bool voiced)
@@ -184,21 +197,24 @@ void PsolaShifter::schedule(long long t)
 			s_next_ = static_cast<double>(m->pos);
 		}
 
+		const float ratio = ratio_.value();
+		const float formant = formant_.value();
+		const bool reformant = m->voiced && std::fabs(formant - 1.0f) > 1e-3f;
+		const bool shifting = std::fabs(ratio - 1.0f) > 1e-3f || reformant;
+
 		const int half = std::max(1, static_cast<int>(std::lround(m->period)));
 		const long long center = std::llround(s_next_);
 		for (Grain &g : grains_) {
 			if (!g.active) {
 				g.out_start = center - half;
-				g.in_start = m->pos - half;
+				g.in_center = m->pos;
+				g.rate = reformant ? formant : 1.0f;
 				g.len = 2 * half;
 				g.active = true;
 				break;
 			}
 		}
 		last_half_ = static_cast<float>(half);
-
-		const float ratio = ratio_.value();
-		const bool shifting = std::fabs(ratio - 1.0f) > 1e-3f;
 		mix_target_ = (m->voiced && shifting) ? 1.0f : 0.0f;
 
 		if (m->voiced && shifting) {
@@ -221,6 +237,7 @@ float PsolaShifter::process(float in)
 	make_marks();
 
 	ratio_.next();
+	formant_.next();
 	const long long t = n_ - latency_;
 	const float dry = ring_[static_cast<size_t>(t & mask)]; // zeros before the start
 
@@ -237,9 +254,17 @@ float PsolaShifter::process(float in)
 			g.active = false;
 			continue;
 		}
-		const long long src = g.in_start + i;
-		if (src <= n_ && src > n_ - kRing)
-			wet += hann(static_cast<int>(i), g.len) * ring_[static_cast<size_t>(src & mask)];
+		const long long off = i - g.len / 2;
+		if (g.rate == 1.0f) {
+			const long long src = g.in_center + off;
+			if (src <= n_ && src > n_ - kRing)
+				wet += hann(static_cast<int>(i), g.len) * ring_[static_cast<size_t>(src & mask)];
+		} else {
+			// Compressed read: the source span is rate x the grain, centred on the mark
+			const double src = static_cast<double>(g.in_center) + static_cast<double>(off) * g.rate;
+			if (src + 2.0 <= static_cast<double>(n_) && src - 1.0 > static_cast<double>(n_ - kRing))
+				wet += hann(static_cast<int>(i), g.len) * read(src);
+		}
 		if (i == g.len - 1)
 			g.active = false;
 	}

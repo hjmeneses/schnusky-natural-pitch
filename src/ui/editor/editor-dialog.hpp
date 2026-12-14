@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../../audio/voice-engine.hpp"
+#include "../../filter-settings.hpp"
 #include "telemetry-buffer.hpp"
 
 #include <obs-module.h>
@@ -9,6 +10,7 @@
 
 #include <array>
 #include <functional>
+#include <iterator>
 #include <memory>
 
 class QAbstractButton;
@@ -67,7 +69,7 @@ private:
 	QTimer *timer_ = nullptr;
 	LevelMeter *meter_ = nullptr;
 	QButtonGroup *presets_ = nullptr;
-	MacroRow rows_[4] = {};
+	MacroRow rows_[std::size(kMacroKeys)] = {}; // one per macro slider, same order
 	QPushButton *power_ = nullptr;
 	QAbstractButton *adv_toggle_ = nullptr;
 	QWidget *adv_body_ = nullptr;
@@ -76,6 +78,7 @@ private:
 	QLabel *latency_value_ = nullptr;
 	QLabel *gr_value_ = nullptr;
 	QLabel *pitch_value_ = nullptr;
+	QLabel *formant_value_ = nullptr;
 	QLabel *f0_value_ = nullptr;
 	QLabel *sound_value_ = nullptr;
 	std::array<float, kSoundCount> sound_votes_{};

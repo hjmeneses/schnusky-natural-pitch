@@ -16,6 +16,7 @@ long long pct(float v)
 bool matches(obs_data_t *s, const PresetInfo &p)
 {
 	return obs_data_get_int(s, key::depth) == pct(p.depth) &&
+	       obs_data_get_int(s, key::resonance) == pct(p.resonance) &&
 	       obs_data_get_int(s, key::naturalness) == pct(p.naturalness) &&
 	       obs_data_get_int(s, key::warmth) == pct(p.warmth) &&
 	       obs_data_get_int(s, key::presence) == pct(p.presence);
@@ -35,6 +36,7 @@ VoiceParams read_params(obs_data_t *s)
 {
 	VoiceParams p;
 	p.depth = float(obs_data_get_int(s, key::depth)) / 100.0f;
+	p.resonance = float(obs_data_get_int(s, key::resonance)) / 100.0f;
 	p.naturalness = float(obs_data_get_int(s, key::naturalness)) / 100.0f;
 	p.warmth = float(obs_data_get_int(s, key::warmth)) / 100.0f;
 	p.presence = float(obs_data_get_int(s, key::presence)) / 100.0f;
@@ -59,6 +61,7 @@ void set_defaults(obs_data_t *s)
 	const PresetInfo &n = kPresets[0];
 	obs_data_set_default_string(s, key::preset, n.id);
 	obs_data_set_default_int(s, key::depth, pct(n.depth));
+	obs_data_set_default_int(s, key::resonance, pct(n.resonance));
 	obs_data_set_default_int(s, key::naturalness, pct(n.naturalness));
 	obs_data_set_default_int(s, key::warmth, pct(n.warmth));
 	obs_data_set_default_int(s, key::presence, pct(n.presence));
@@ -75,8 +78,8 @@ void write_default_values(obs_data_t *s)
 	obs_data_t *d = obs_data_create();
 	set_defaults(d);
 	obs_data_set_string(s, key::preset, obs_data_get_default_string(d, key::preset));
-	for (const char *k : {key::depth, key::naturalness, key::warmth, key::presence, key::shelf_hz, key::presence_hz,
-			      key::breath_reduction, key::silence_gate})
+	for (const char *k : {key::depth, key::resonance, key::naturalness, key::warmth, key::presence, key::shelf_hz,
+			      key::presence_hz, key::breath_reduction, key::silence_gate})
 		obs_data_set_int(s, k, obs_data_get_default_int(d, k));
 	for (const char *k : {key::threshold, key::ceiling})
 		obs_data_set_double(s, k, obs_data_get_default_double(d, k));
@@ -92,6 +95,7 @@ bool apply_preset(obs_data_t *s, const char *preset_id)
 	if (!p || matches(s, *p))
 		return false;
 	obs_data_set_int(s, key::depth, pct(p->depth));
+	obs_data_set_int(s, key::resonance, pct(p->resonance));
 	obs_data_set_int(s, key::naturalness, pct(p->naturalness));
 	obs_data_set_int(s, key::warmth, pct(p->warmth));
 	obs_data_set_int(s, key::presence, pct(p->presence));

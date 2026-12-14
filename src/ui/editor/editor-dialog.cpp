@@ -47,7 +47,7 @@ const QColor kIcon(0xc9, 0xd8, 0xd4);
 
 // --- Small painted glyphs (no icon fonts: they differ per platform) -----------------------------
 
-enum class Glyph { Logo, Depth, Naturalness, Warmth, Presence, Gear };
+enum class Glyph { Logo, Depth, Resonance, Naturalness, Warmth, Presence, Gear };
 
 class GlyphWidget : public QWidget {
 public:
@@ -87,6 +87,13 @@ protected:
 			p.drawLine(QPointF(cx - 5 * u, cy), QPointF(cx, cy + 5 * u));
 			p.drawLine(QPointF(cx + 5 * u, cy), QPointF(cx, cy + 5 * u));
 			p.drawLine(QPointF(cx - 8 * u, cy + 9 * u), QPointF(cx + 8 * u, cy + 9 * u));
+			break;
+		case Glyph::Resonance: // a longer tube: nested arcs opening downwards
+			for (int i = 0; i < 3; ++i) {
+				const double r = (4 + 3 * i) * u;
+				p.drawArc(QRectF(cx - r, cy - r - 2 * u, 2 * r, 2 * r), 200 * 16, 140 * 16);
+			}
+			p.drawLine(QPointF(cx, cy - 2 * u), QPointF(cx, cy + 9 * u));
 			break;
 		case Glyph::Naturalness: {
 			QPainterPath s;
@@ -318,10 +325,12 @@ QWidget *EditorDialog::build_macros()
 		Glyph glyph;
 	} items[] = {
 		{key::depth, "Depth", "Editor.Depth.Sub", Glyph::Depth},
+		{key::resonance, "Resonance", "Editor.Resonance.Sub", Glyph::Resonance},
 		{key::naturalness, "Naturalness", "Editor.Naturalness.Sub", Glyph::Naturalness},
 		{key::warmth, "Warmth", "Editor.Warmth.Sub", Glyph::Warmth},
 		{key::presence, "Presence", "Editor.Presence.Sub", Glyph::Presence},
 	};
+	static_assert(std::size(items) == std::size(kMacroKeys), "one editor row per macro slider");
 	int r = 0;
 	for (const auto &it : items) {
 		grid->addWidget(new GlyphWidget(it.glyph, 36, w), r, 0);
@@ -416,14 +425,14 @@ QWidget *EditorDialog::build_advanced()
 		g->addWidget(l, r, 0);
 		g->addWidget(value, r, 1);
 	};
-	// Only values that exist up to milestone 3: formants appear with milestone 4
 	add_row(0, "Editor.Pitch", pitch_value_);
-	add_row(1, "Editor.F0", f0_value_);
-	add_row(2, "Editor.Sound", sound_value_);
-	add_row(3, "Editor.Protection", protection_value_);
-	add_row(4, "Editor.Latency", latency_value_);
-	add_row(5, "Editor.GainReduction", gr_value_);
-	add_row(6, "Ceiling", ceiling_value_);
+	add_row(1, "Editor.Formants", formant_value_);
+	add_row(2, "Editor.F0", f0_value_);
+	add_row(3, "Editor.Sound", sound_value_);
+	add_row(4, "Editor.Protection", protection_value_);
+	add_row(5, "Editor.Latency", latency_value_);
+	add_row(6, "Editor.GainReduction", gr_value_);
+	add_row(7, "Ceiling", ceiling_value_);
 	body->addWidget(table, 0);
 
 	graph_ = new ResponseGraph(adv_body_);
@@ -524,6 +533,10 @@ void EditorDialog::sync_from_settings()
 	pitch_value_->setText(p.bypass_pitch
 				      ? tr_("Editor.Off")
 				      : QStringLiteral("%1 st").arg(double(depth_to_pitch_st(p.depth)), 0, 'f', 1));
+	formant_value_->setText(
+		p.bypass_pitch ? tr_("Editor.Off")
+			       : QStringLiteral("%1 %").arg(100.0 * (double(resonance_to_formant(p.resonance)) - 1.0),
+							    0, 'f', 1));
 	ceiling_value_->setText(QStringLiteral("%1 dBFS").arg(obs_data_get_double(s, key::ceiling), 0, 'f', 1));
 
 	obs_data_release(s);

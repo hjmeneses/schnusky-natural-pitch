@@ -78,6 +78,12 @@ float depth_to_pitch_st(float depth)
 	return 12.0f * std::log2(r);
 }
 
+// Spec, Hito 4: formants 0 to -15 %, linear in the slider
+float resonance_to_formant(float resonance)
+{
+	return 1.0f - 0.15f * std::clamp(resonance, 0.0f, 1.0f);
+}
+
 // 0 % -> -3 dB, 50 % -> +1 dB, 100 % -> +5 dB around 3.5 kHz
 float presence_to_bell_db(float presence)
 {
@@ -160,6 +166,7 @@ void VoiceEngine::prepare(double sample_rate)
 void VoiceEngine::reset()
 {
 	psola_.set_ratio(target_ratio());
+	psola_.set_formant(target_formant());
 	psola_.reset();
 	voicing_.reset();
 	sound_ = Sound::Silence;
@@ -200,6 +207,7 @@ void VoiceEngine::reset()
 void VoiceEngine::set_params(const VoiceParams &p)
 {
 	a_depth_.store(p.depth);
+	a_resonance_.store(p.resonance);
 	a_naturalness_.store(p.naturalness);
 	a_warmth_.store(p.warmth);
 	a_presence_.store(p.presence);
@@ -232,6 +240,14 @@ float VoiceEngine::target_ratio() const
 	return std::exp2(depth_to_pitch_st(a_depth_.load(std::memory_order_relaxed)) / 12.0f);
 }
 
+// Resonance belongs to the pitch stage: bypassing it keeps the formants too
+float VoiceEngine::target_formant() const
+{
+	if (a_bypass_.load(std::memory_order_relaxed) & kBypassPitch)
+		return 1.0f;
+	return resonance_to_formant(a_resonance_.load(std::memory_order_relaxed));
+}
+
 void VoiceEngine::refresh_coefs()
 {
 	// Targets from the atomics, once per sub-block
@@ -254,6 +270,7 @@ void VoiceEngine::refresh_coefs()
 	on_comp_.set_target(on(b, kBypassComp));
 	on_lim_.set_target(on(b, kBypassLim));
 	psola_.set_ratio(target_ratio());
+	psola_.set_formant(target_formant());
 
 	// Voice awareness: the treatment of the sound the chain is about to process
 	const SoundTreatment t = (b & kBypassAware)

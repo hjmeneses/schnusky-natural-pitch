@@ -16,6 +16,11 @@ namespace snp {
 // grain from it. The grain is read sample by sample as the output reaches it, so the only lookahead is
 // the time needed to know the mark: about one longest period plus a quarter (the peak search).
 //
+// Resonance (Hito 4): each voiced grain reads its source compressed around the mark by the formant factor
+// (< 1) and stretched back to the grain length, so the spectral envelope (the formants) scales by that factor
+// while the grain spacing, and so the pitch, is untouched. The source span shrinks instead of the grain
+// growing, so it needs no extra lookahead.
+//
 // Unvoiced segments use a fixed 5 ms grid with ratio 1 (synthesis marks snap to the analysis marks),
 // which is an exact overlap-add of the input, and the output crossfades to the dry signal, delayed by
 // the same latency.
@@ -30,6 +35,9 @@ public:
 
 	// Target pitch ratio (2^(semitones/12)); smoothed inside. Audio thread.
 	void set_ratio(float ratio) { ratio_.set_target(ratio); }
+
+	// Formant factor (1 = formants kept, 0.85 = 15 % lower); smoothed inside. Audio thread.
+	void set_formant(float factor) { formant_.set_target(factor); }
 
 	// The voicing classifier can forbid the shift (sibilants, plosives...): the output fades to the dry
 	// signal even if YIN calls the segment voiced. Audio thread, any time.
@@ -49,7 +57,8 @@ private:
 	};
 	struct Grain {
 		long long out_start = 0;
-		long long in_start = 0;
+		long long in_center = 0; // analysis mark the grain is taken from
+		float rate = 1.0f;       // source samples read per output sample (the formant factor)
 		int len = 0;
 		bool active = false;
 	};
@@ -61,6 +70,7 @@ private:
 	const Mark *nearest_mark(double s) const;
 	void schedule(long long t);
 	float hann(int i, int len) const;
+	float read(double pos) const; // input history at a fractional position (cubic)
 
 	double sample_rate_ = 48000.0;
 	int latency_ = 0;
@@ -84,7 +94,7 @@ private:
 	float mix_target_ = 0.0f;
 	bool allowed_ = true;
 
-	SmoothedParam ratio_, mix_;
+	SmoothedParam ratio_, formant_, mix_;
 
 	static constexpr int kHannSize = 1024;
 	std::array<float, kHannSize + 2> hann_{};

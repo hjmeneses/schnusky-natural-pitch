@@ -2,7 +2,7 @@
 // A/B files without opening OBS.
 //
 //   offline-render in.wav out.wav [--preset natural|broadcaster|cinematic|dark]
-//                  [--depth 0..100] [--warmth 0..100] [--presence 0..100] [--naturalness 0..100]
+//                  [--depth 0..100] [--resonance 0..100] [--warmth 0..100] [--presence 0..100] [--naturalness 0..100]
 //                  [--no-pitch] (Natural Depth only)
 //                  [--bypass]   (only the engine's delay, to line up an A/B pair)
 //                  [--breath dB] [--gate dB] (breath reduction, silence gate)
@@ -26,10 +26,11 @@
 int main(int argc, char **argv)
 {
 	if (argc < 3) {
-		std::fprintf(stderr,
-			     "usage: offline-render in.wav out.wav [--preset name] [--depth N] [--warmth N] "
-			     "[--presence N] [--naturalness N] [--no-pitch] [--bypass] [--breath dB] [--gate dB] "
-			     "[--no-aware] [--classes file.txt]\n");
+		std::fprintf(
+			stderr,
+			"usage: offline-render in.wav out.wav [--preset name] [--depth N] [--resonance N] [--warmth N] "
+			"[--presence N] [--naturalness N] [--no-pitch] [--bypass] [--breath dB] [--gate dB] "
+			"[--no-aware] [--classes file.txt]\n");
 		return 2;
 	}
 
@@ -50,6 +51,8 @@ int main(int argc, char **argv)
 			p = snp::preset_params(pr);
 		} else if (a == "--depth")
 			p.depth = next();
+		else if (a == "--resonance")
+			p.resonance = next();
 		else if (a == "--warmth")
 			p.warmth = next();
 		else if (a == "--presence")

@@ -159,6 +159,14 @@ Procesar distinto cada tipo de sonido.
 - Implementación: envolvente LPC o cepstral sobre los granos PSOLA, con warping de frecuencia.
 - Rango limitado a propósito para no salirse de lo natural.
 
+**Implementación de Resonance (2026-12-14):**
+
+- Dentro de los granos de PSOLA, sin etapa nueva: cada grano sonoro lee la fuente comprimida alrededor de su marca por el factor de formantes (interpolación cúbica) y la estira al largo del grano. La envolvente espectral se escala por ese factor y el espaciado de los granos, que fija el pitch, no cambia. Como se acorta lo que se lee de la fuente en vez de alargar el grano, **no agrega latencia** (sigue en 19.29 ms).
+- *Resonance* 0–100 % = formantes ×1 a ×0.85, lineal. Solo en granos sonoros: fricativas, oclusivas, respiraciones y silencio salen intactos (el veto del Hito 3 también la apaga). El bypass del pitch apaga también la resonancia.
+- Presets: Natural 25 %, Broadcaster 30 %, Cinematic 45 %, Dark Voice 60 %.
+- Medido en vocal sintética (110 Hz, F1 700 / F2 1200 Hz): con ×0.85, F1 ×0.852–0.855 y F2 ×0.860, sin y con −2.5 st; F0 dentro de 0.1 %; nivel dentro de 1 dB. En voz TTS, la envolvente promedio de todo el habla se mueve ×0.895 (femenina) y ×0.910 (masculina) con 100 %; menos que ×0.85 porque las consonantes no se tocan.
+- Pendiente: la gráfica de envolvente LPC con F1–F3 en el editor y el modo Creative.
+
 **Modo Creative (hasta −12 semitonos):**
 
 - Motor alternativo: [Signalsmith Stretch](https://github.com/Signalsmith-Audio/signalsmith-stretch) (MIT).

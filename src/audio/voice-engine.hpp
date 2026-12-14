@@ -14,6 +14,7 @@ namespace snp {
 // Macro controls, 0..1 except where noted. Written by the UI thread, read by the audio thread.
 struct VoiceParams {
 	float depth = 0.35f;
+	float resonance = 0.25f;
 	float naturalness = 0.90f;
 	float warmth = 0.15f;
 	float presence = 0.50f;
@@ -37,6 +38,7 @@ struct VoiceParams {
 // What the macros turn into (pure functions, shared by the plugin and the tests)
 float depth_to_shelf_db(float depth);
 float depth_to_pitch_st(float depth);
+float resonance_to_formant(float resonance); // formant factor: 1 at 0 %, 0.85 (-15 %) at 100 %
 float presence_to_bell_db(float presence);
 float naturalness_to_ratio(float naturalness);
 
@@ -95,9 +97,11 @@ public:
 private:
 	void refresh_coefs();
 	float target_ratio() const;
+	float target_formant() const;
 
 	// Parameters crossing threads: plain atomics, read once per sub-block
-	std::atomic<float> a_depth_{0.35f}, a_naturalness_{0.9f}, a_warmth_{0.15f}, a_presence_{0.5f};
+	std::atomic<float> a_depth_{0.35f}, a_resonance_{0.25f}, a_naturalness_{0.9f}, a_warmth_{0.15f},
+		a_presence_{0.5f};
 	std::atomic<float> a_shelf_hz_{160.0f}, a_presence_hz_{3500.0f};
 	std::atomic<float> a_threshold_{-22.0f}, a_ceiling_{-1.0f};
 	std::atomic<float> a_breath_db_{0.0f}, a_gate_db_{0.0f};
