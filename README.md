@@ -2,6 +2,8 @@
 
 Filtro de voz nativo para OBS Studio que da profundidad natural a la voz y baja el pitch conservando los formantes. La voz sigue sonando como la misma persona, solo que con más cuerpo.
 
+![Espectrograma de una frase antes y después del preset Cinematic: los armónicos bajan y quedan más juntos (−2.4 semitonos medidos); abajo, el sonido que detectó en cada tramo](images/spectrogram.png)
+
 Parte de **SchnuskySoft** — Independent Software Lab.
 
 ## Estado
