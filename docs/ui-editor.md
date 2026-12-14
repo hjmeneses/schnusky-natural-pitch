@@ -28,7 +28,7 @@ El plugin funciona aunque nadie abra el editor. Las dos capas leen y escriben lo
   - **Gráfica inferior**: depende del hito (ver la sección 5).
 - Presets como botones exclusivos (`QButtonGroup`).
 - Sliders con valor numérico editable a la derecha.
-- *Advanced DSP* colapsable. Arriba, el **motor de pitch** (Natural · PSOLA / Creativo · Stretch) y, solo en Creativo, la **ventana** (80 ms definida / 120 ms / 160 ms wider), como botones del estilo de los presets; los mismos ajustes siguen en las propiedades de OBS.
+- *Advanced DSP* colapsable. Arriba, el **motor de pitch** (Natural · PSOLA / Creativo · Stretch) y, solo en Creativo, la **ventana** (80 ms definida / 120 ms / 160 ms wider), como botones del estilo de los presets. En la gráfica de EQ, los puntos *Cuerpo* y *Presencia* se arrastran de lado para mover sus frecuencias (60–400 Hz y 1.5–8 kHz) y muestran la frecuencia. Abajo, sliders de umbral del compresor, techo del limitador, reducción de respiraciones y puerta de silencio, y botones de **Etapas** (pitch, reconocimiento, subsónico, EQ, saturación, compresor, limitador; apagada = omitida) para comparar. Todo escribe los mismos ajustes que las propiedades de OBS, que conservan sus controles.
 - Se abre desde el botón de las propiedades, o con un dock opcional usando `obs-frontend-api`.
 
 ## 4. Datos en vivo sin tocar el hilo de audio

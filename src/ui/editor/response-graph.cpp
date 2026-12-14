@@ -1,6 +1,7 @@
 #include "response-graph.hpp"
 
 #include <QLinearGradient>
+#include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
 
@@ -15,12 +16,79 @@ constexpr double kMinHz = 20.0;
 constexpr double kMaxHz = 20000.0;
 constexpr double kRangeDb = 12.0; // +-12 dB
 constexpr int kPoints = 240;
+// Same ranges and steps as the OBS properties
+constexpr double kBandMin[2] = {60.0, 1500.0}, kBandMax[2] = {400.0, 8000.0}, kBandStep[2] = {5.0, 50.0};
 
 } // namespace
 
 ResponseGraph::ResponseGraph(QWidget *parent) : QWidget(parent)
 {
 	setMinimumSize(280, 140);
+	setMouseTracking(true);
+}
+
+QRectF ResponseGraph::plot_rect() const
+{
+	return QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5).adjusted(30, 14, -10, -22);
+}
+
+double ResponseGraph::hz_of(double x) const
+{
+	const QRectF plot = plot_rect();
+	const double top = std::min(kMaxHz, sample_rate_ * 0.5);
+	return kMinHz * std::pow(top / kMinHz, std::clamp((x - plot.left()) / plot.width(), 0.0, 1.0));
+}
+
+// The band whose point is under the cursor (generous: anywhere in a column around it), or -1
+int ResponseGraph::band_at(QPointF pos) const
+{
+	if (params_.bypass_eq || !plot_rect().adjusted(-8, -8, 8, 8).contains(pos))
+		return -1;
+	const QRectF plot = plot_rect();
+	const double xs[2] = {x_of(params_.shelf_hz, plot.left(), plot.width()),
+			      x_of(params_.presence_hz, plot.left(), plot.width())};
+	int best = -1;
+	double dist = 14.0;
+	for (int b = 0; b < 2; ++b) {
+		if (std::fabs(pos.x() - xs[b]) < dist) {
+			dist = std::fabs(pos.x() - xs[b]);
+			best = b;
+		}
+	}
+	return best;
+}
+
+void ResponseGraph::drag_to(double x, bool final)
+{
+	const int b = drag_band_;
+	double hz = std::round(hz_of(x) / kBandStep[b]) * kBandStep[b];
+	hz = std::clamp(hz, kBandMin[b], kBandMax[b]);
+	if (on_band_moved)
+		on_band_moved(b, hz, final);
+}
+
+void ResponseGraph::mousePressEvent(QMouseEvent *e)
+{
+	drag_band_ = e->button() == Qt::LeftButton ? band_at(e->position()) : -1;
+	if (drag_band_ >= 0)
+		drag_to(e->position().x(), false);
+}
+
+void ResponseGraph::mouseMoveEvent(QMouseEvent *e)
+{
+	if (drag_band_ >= 0) {
+		drag_to(e->position().x(), false);
+		return;
+	}
+	setCursor(band_at(e->position()) >= 0 ? Qt::SizeHorCursor : Qt::ArrowCursor);
+}
+
+void ResponseGraph::mouseReleaseEvent(QMouseEvent *e)
+{
+	if (drag_band_ >= 0 && e->button() == Qt::LeftButton) {
+		drag_to(e->position().x(), true);
+		drag_band_ = -1;
+	}
 }
 
 void ResponseGraph::set_params(const VoiceParams &p, double sample_rate)
@@ -52,7 +120,7 @@ void ResponseGraph::paintEvent(QPaintEvent *)
 	p.setBrush(QColor(0x0b, 0x11, 0x13));
 	p.drawRoundedRect(frame, 8, 8);
 
-	const QRectF plot = frame.adjusted(30, 14, -10, -22);
+	const QRectF plot = plot_rect();
 	auto y_of = [&](double db) {
 		return plot.center().y() - std::clamp(db, -kRangeDb, kRangeDb) / kRangeDb * plot.height() / 2.0;
 	};
@@ -125,7 +193,12 @@ void ResponseGraph::paintEvent(QPaintEvent *)
 		p.setBrush(QColor(0xd8, 0xff, 0xf1));
 		p.drawEllipse(pt, 3.5, 3.5);
 		p.setPen(QColor(0xe6, 0xf1, 0xee));
-		p.drawText(QRectF(pt.x() - 50, pt.y() - 22, 100, 16), Qt::AlignCenter, text);
+		// The frequency next to the name, since the point can be dragged
+		const QString f = hz >= 1000.0
+					  ? QStringLiteral("%1 kHz").arg(hz / 1000.0, 0, 'f', hz >= 10000.0 ? 0 : 1)
+					  : QStringLiteral("%1 Hz").arg(hz, 0, 'f', 0);
+		p.drawText(QRectF(pt.x() - 70, pt.y() - 22, 140, 16), Qt::AlignCenter,
+			   QStringLiteral("%1 · %2").arg(text, f));
 	};
 	marker(params_.shelf_hz, body_label_);
 	marker(params_.presence_hz, presence_label_);

@@ -184,3 +184,9 @@
 	background: #135c45;
 	border: 1px solid #34e0a1;
 }
+
+#advValue {
+	color: #5ff5c0;
+	font-weight: 600;
+	font-size: 13px;
+}

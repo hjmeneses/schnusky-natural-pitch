@@ -33,6 +33,7 @@
 #include <cmath>
 #include <initializer_list>
 #include <numbers>
+#include <tuple>
 #include <utility>
 #include <unordered_map>
 
@@ -419,6 +420,8 @@ QWidget *EditorDialog::build_advanced()
 	body->setContentsMargins(0, 0, 0, 0);
 	body->setSpacing(14);
 	adv_col->addLayout(body);
+	adv_col->addWidget(build_dynamics(adv_body_));
+	adv_col->addWidget(build_stages(adv_body_));
 
 	auto *table = new QWidget(adv_body_);
 	table->setObjectName("infoTable");
@@ -446,6 +449,11 @@ QWidget *EditorDialog::build_advanced()
 
 	graph_ = new ResponseGraph(adv_body_);
 	graph_->set_labels(tr_("Editor.Body"), tr_("Presence"));
+	graph_->setToolTip(tr_("Editor.Graph.Tip"));
+	graph_->on_band_moved = [this](int band, double hz, bool final) {
+		const char *k = band == 0 ? key::shelf_hz : key::presence_hz;
+		write([&](obs_data_t *s) { obs_data_set_int(s, k, static_cast<long long>(hz)); }, final);
+	};
 	body->addWidget(graph_, 1);
 	col->addWidget(adv_body_);
 
@@ -502,6 +510,110 @@ QWidget *EditorDialog::build_engine_choice(QWidget *parent)
 	});
 	connect(window_, &QButtonGroup::idClicked, this,
 		[this](int ms) { write([&](obs_data_t *s) { obs_data_set_int(s, key::creative_window, ms); }, true); });
+	return w;
+}
+
+QWidget *EditorDialog::build_dynamics(QWidget *parent)
+{
+	auto *w = new QWidget(parent);
+	auto *grid = new QGridLayout(w);
+	grid->setContentsMargins(0, 0, 0, 0);
+	grid->setHorizontalSpacing(12);
+	grid->setVerticalSpacing(6);
+	const struct {
+		const char *key, *label, *tip;
+		bool is_float;
+		double min, max, scale;
+		const char *suffix;
+	} items[] = {
+		{key::threshold, "Threshold", nullptr, true, -50.0, 0.0, 2.0, " dB"},
+		{key::ceiling, "Ceiling", nullptr, true, -12.0, 0.0, 10.0, " dBFS"},
+		{key::breath_reduction, "BreathReduction", "BreathReduction.Tip", false, 0.0, 24.0, 1.0, " dB"},
+		{key::silence_gate, "SilenceGate", "SilenceGate.Tip", false, 0.0, 30.0, 1.0, " dB"},
+	};
+	static_assert(std::size(items) == std::tuple_size_v<decltype(adv_sliders_)>);
+	int r = 0;
+	for (const auto &it : items) {
+		auto *l = new QLabel(tr_(it.label), w);
+		l->setObjectName("choiceLabel");
+		auto *slider = new QSlider(Qt::Horizontal, w);
+		slider->setRange(int(std::lround(it.min * it.scale)), int(std::lround(it.max * it.scale)));
+		auto *value = new QLabel(w);
+		value->setObjectName("advValue");
+		value->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+		value->setMinimumWidth(78);
+		if (it.tip) {
+			l->setToolTip(tr_(it.tip));
+			slider->setToolTip(tr_(it.tip));
+		}
+		grid->addWidget(l, r, 0);
+		grid->addWidget(slider, r, 1);
+		grid->addWidget(value, r, 2);
+		AdvSlider &a = adv_sliders_[size_t(r)];
+		a = {it.key, it.is_float, it.scale, it.suffix, slider, value};
+
+		const AdvSlider *ap = &a;
+		auto store = [this, ap](int v, bool final) {
+			write(
+				[&](obs_data_t *s) {
+					if (ap->is_float)
+						obs_data_set_double(s, ap->key, double(v) / ap->scale);
+					else
+						obs_data_set_int(s, ap->key, v);
+				},
+				final);
+		};
+		connect(slider, &QSlider::sliderPressed, this, [this] { dragging_ = true; });
+		connect(slider, &QSlider::sliderReleased, this, [this, slider, store] {
+			dragging_ = false;
+			store(slider->value(), true);
+		});
+		connect(slider, &QSlider::valueChanged, this, [this, store](int v) { store(v, !dragging_); });
+		++r;
+	}
+	grid->setColumnStretch(1, 1);
+	return w;
+}
+
+QWidget *EditorDialog::build_stages(QWidget *parent)
+{
+	auto *w = new QWidget(parent);
+	auto *col = new QVBoxLayout(w);
+	col->setContentsMargins(0, 0, 0, 0);
+	col->setSpacing(6);
+	auto *title = new QLabel(tr_("Editor.Stages"), w);
+	title->setObjectName("choiceLabel");
+	title->setToolTip(tr_("Editor.Stages.Tip"));
+	col->addWidget(title);
+	auto *grid = new QGridLayout();
+	grid->setHorizontalSpacing(6);
+	grid->setVerticalSpacing(6);
+	col->addLayout(grid);
+	const std::pair<const char *, const char *> items[] = {
+		{key::bypass_pitch, "Editor.Stage.Pitch"},
+		{key::bypass_awareness, "Editor.Stage.Awareness"},
+		{key::bypass_hpf, "Editor.Stage.Hpf"},
+		{key::bypass_eq, "Editor.Stage.Eq"},
+		{key::bypass_saturation, "Editor.Stage.Saturation"},
+		{key::bypass_compressor, "Editor.Stage.Compressor"},
+		{key::bypass_limiter, "Editor.Stage.Limiter"},
+	};
+	static_assert(std::size(items) == std::tuple_size_v<decltype(stages_)>);
+	int i = 0;
+	for (const auto &[k, label] : items) {
+		auto *b = new QPushButton(tr_(label), w);
+		b->setObjectName("choice");
+		b->setCheckable(true);
+		b->setCursor(Qt::PointingHandCursor);
+		b->setToolTip(tr_("Editor.Stages.Tip"));
+		grid->addWidget(b, i / 4, i % 4);
+		stages_[size_t(i)] = {k, b};
+		const char *key_name = k;
+		connect(b, &QPushButton::toggled, this, [this, key_name](bool on) {
+			write([&](obs_data_t *s) { obs_data_set_bool(s, key_name, !on); }, true);
+		});
+		++i;
+	}
 	return w;
 }
 
@@ -600,6 +712,29 @@ void EditorDialog::sync_from_settings()
 		b->setChecked(true);
 	}
 	window_row_->setVisible(p.creative);
+	for (const auto &[k, b] : stages_) {
+		const bool on = !obs_data_get_bool(s, k);
+		if (b->isChecked() != on) {
+			QSignalBlocker blk(b);
+			b->setChecked(on);
+		}
+	}
+	if (!dragging_) {
+		for (const AdvSlider &a : adv_sliders_) {
+			const double v = a.is_float ? obs_data_get_double(s, a.key)
+						    : double(obs_data_get_int(s, a.key));
+			const int sv = int(std::lround(v * a.scale));
+			if (a.slider->value() != sv) {
+				QSignalBlocker blk(a.slider);
+				a.slider->setValue(sv);
+			}
+		}
+	}
+	for (const AdvSlider &a : adv_sliders_) {
+		const double v = double(a.slider->value()) / a.scale;
+		a.value->setText(
+			QStringLiteral("%1%2").arg(v, 0, 'f', a.scale > 1.0 ? 1 : 0).arg(QString::fromUtf8(a.suffix)));
+	}
 	for (QAbstractButton *b : window_->buttons())
 		b->setVisible(p.creative);
 	formant_value_->setText(
@@ -636,7 +771,9 @@ void EditorDialog::on_tick()
 		--f0_hold_;
 	f0_value_->setText(f0_hold_ > 0 ? QStringLiteral("%1 Hz").arg(double(f0_shown_), 0, 'f', 0)
 					: QStringLiteral("\u2014"));
-	gr_value_->setText(QStringLiteral("%1 dB").arg(double(meter_->gain_reduction_db()), 0, 'f', 1));
+	gr_value_->setText(shown_.bypass_compressor
+				   ? tr_("Editor.Off")
+				   : QStringLiteral("%1 dB").arg(double(meter_->gain_reduction_db()), 0, 'f', 1));
 
 	// Sound: the most frequent class of the last ~0.2 s, so the label is readable
 	static const char *const kSoundKeys[kSoundCount] = {"Sound.Silence", "Sound.Breath", "Sound.Fricative",

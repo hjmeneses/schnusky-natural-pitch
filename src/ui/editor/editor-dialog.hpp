@@ -77,6 +77,21 @@ private:
 	QAbstractButton *adv_toggle_ = nullptr;
 	QWidget *adv_body_ = nullptr;
 	QWidget *build_engine_choice(QWidget *parent);
+	QWidget *build_dynamics(QWidget *parent);
+	QWidget *build_stages(QWidget *parent);
+
+	// Advanced sliders (compressor, limiter, breaths, gate): slider units = value * scale
+	struct AdvSlider {
+		const char *key = nullptr;
+		bool is_float = false;
+		double scale = 1.0;
+		const char *suffix = "";
+		QSlider *slider = nullptr;
+		QLabel *value = nullptr;
+	};
+	std::array<AdvSlider, 4> adv_sliders_{};
+	// Stage switches: checked = stage on (the setting stores the bypass)
+	std::array<std::pair<const char *, QPushButton *>, 7> stages_{};
 	ResponseGraph *graph_ = nullptr;
 	QLabel *protection_value_ = nullptr;
 	QLabel *latency_value_ = nullptr;
