@@ -13,7 +13,7 @@ Hitos 1 (Natural Depth), 2 (Pitch Engine) y 3 (Voice Awareness) implementados, e
 1. **Natural Depth** — EQ, saturación y dinámica, sin cambio de pitch (1.08 ms de latencia medida).
 2. **Pitch Engine** — TD-PSOLA de 0 a −4 semitonos con F0 por YIN (19.3 ms de latencia total medida, ≤ 30 ms objetivo).
 3. **Voice Awareness** — reconoce vocales, nasales, fricativas, oclusivas, respiraciones y silencio, y trata cada una distinto: sin cambio de pitch en S, F, P, T, K (no hay zumbido en las sibilantes), reducción de respiraciones y puerta de silencio opcionales. Sin latencia extra.
-4. **Resonance y Creative** — *Resonance* baja los formantes hasta −15 % sin tocar el pitch, dentro de PSOLA y sin latencia extra (hecho); el modo Creative (Signalsmith Stretch) baja hasta −12 semitonos conservando los formantes, con ~101 ms de latencia que hay que compensar en el video.
+4. **Resonance y Creative** — *Resonance* baja los formantes hasta −15 % sin tocar el pitch, dentro de PSOLA y sin latencia extra (hecho); el modo Creative (Signalsmith Stretch) baja hasta −12 semitonos conservando los formantes, con ~101 ms de latencia que hay que compensar en el video. Su ventana se elige en Advanced: 80 ms (definida), 120 ms o 160 ms (efecto *wider*, ~200 ms de latencia).
 
 ## Probar el DSP sin OBS
 

@@ -642,9 +642,9 @@ int main()
 		const double rate = 48000.0;
 		snp::VoiceEngine probe;
 		probe.prepare(rate);
-		const double lat = probe.latency_ms(true);
+		const double lat = probe.latency_ms(1);
 		check(lat > 60.0 && lat < 140.0, "Creative latency reported, 60-140 ms", lat);
-		check(probe.latency_ms(false) < 25.0, "Natural (PSOLA) latency unchanged, < 25 ms",
+		check(probe.latency_ms(0) < 25.0, "Natural (PSOLA) latency unchanged, < 25 ms",
 		      probe.latency_ms(false));
 
 		const double f0 = 180.0; // -12 st lands at 90 Hz, inside the test detector's range
@@ -708,6 +708,43 @@ int main()
 				worst = std::max(worst, double(std::fabs(y - prev)));
 			prev = y;
 		}
+		// Wider windows: the latency grows with the window, and switching windows live is as clean
+		for (int w = 1; w < snp::kCreativeWindows; ++w) {
+			char wl[96];
+			std::snprintf(wl, sizeof wl, "Creative %.0f ms window: latency over the 80 ms one",
+				      snp::kCreativeWindowMs[w]);
+			check(probe.latency_ms(1 + w) > probe.latency_ms(w) + 20.0, wl, probe.latency_ms(1 + w));
+		}
+		{
+			snp::VoiceParams pw;
+			pw.creative = true;
+			pw.creative_window = 2;
+			pw.depth = 1.0f;
+			const auto yw = run_engine(v, rate, pw);
+			const double got = 12.0 * std::log2(median_f0(yw, rate, 0.6) / f0);
+			check(std::fabs(got + 12.0) < 0.15, "160 ms window: -12 st within 0.15 st", got);
+		}
+		snp::VoiceEngine ew;
+		snp::VoiceParams pw;
+		pw.creative = true;
+		ew.set_params(pw);
+		ew.prepare(rate);
+		double worst_w = 0;
+		bool finite_w = true;
+		float prev_w = 0;
+		for (size_t i = 0; i < tone.size(); ++i) {
+			if (i % size_t(rate * 0.25) == 0) {
+				pw.creative_window = (pw.creative_window + 1) % snp::kCreativeWindows;
+				ew.set_params(pw);
+			}
+			const float y = ew.process(tone[i]);
+			finite_w &= std::isfinite(y);
+			if (i > size_t(rate * 0.3))
+				worst_w = std::max(worst_w, double(std::fabs(y - prev_w)));
+			prev_w = y;
+		}
+		check(finite_w, "Switching Creative windows 8 times: always finite", finite_w ? 1 : 0);
+		check(worst_w < 0.03, "Switching Creative windows: largest sample step (no clicks)", worst_w);
 		check(finite, "Switching engines 8 times: always finite", finite ? 1 : 0);
 		// A 0.25 sine at 200 Hz moves at most 0.0065 per sample; the fades keep the switches near that
 		check(worst < 0.03, "Switching engines: largest sample step (no clicks)", worst);

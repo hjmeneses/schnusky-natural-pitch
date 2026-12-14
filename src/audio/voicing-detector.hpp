@@ -19,7 +19,7 @@ inline constexpr int kSoundCount = 6;
 // `delay` samples ago. That lookahead lets every transition start a few ms before the boundary.
 class VoicingDetector {
 public:
-	static constexpr int kHistory = 64; // frames (160 ms)
+	static constexpr int kHistory = 96; // frames (240 ms: covers the widest Creative window)
 	static constexpr int kWindow = 4;   // frames per feature window (10 ms)
 
 	void prepare(double sample_rate);

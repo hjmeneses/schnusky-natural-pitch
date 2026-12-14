@@ -3,7 +3,7 @@
 //
 //   offline-render in.wav out.wav [--preset natural|broadcaster|cinematic|dark]
 //                  [--depth 0..100] [--resonance 0..100] [--warmth 0..100] [--presence 0..100] [--naturalness 0..100]
-//                  [--creative] (Stretch engine: Depth reaches -12 st, high latency)
+//                  [--creative] (Stretch engine: Depth reaches -12 st, high latency) [--window 80|120|160]
 //                  [--no-pitch] (Natural Depth only)
 //                  [--bypass]   (only the engine's delay, to line up an A/B pair)
 //                  [--breath dB] [--gate dB] (breath reduction, silence gate)
@@ -30,7 +30,7 @@ int main(int argc, char **argv)
 		std::fprintf(
 			stderr,
 			"usage: offline-render in.wav out.wav [--preset name] [--depth N] [--resonance N] [--warmth N] "
-			"[--presence N] [--naturalness N] [--creative] [--no-pitch] [--bypass] [--breath dB] [--gate dB] "
+			"[--presence N] [--naturalness N] [--creative] [--window ms] [--no-pitch] [--bypass] [--breath dB] [--gate dB] "
 			"[--no-aware] [--classes file.txt]\n");
 		return 2;
 	}
@@ -62,7 +62,10 @@ int main(int argc, char **argv)
 			p.naturalness = next();
 		else if (a == "--creative")
 			p.creative = true;
-		else if (a == "--no-pitch")
+		else if (a == "--window") {
+			const float ms = next() * 100.0f; // next() reads percentages
+			p.creative_window = ms >= 160 ? 2 : ms >= 120 ? 1 : 0;
+		} else if (a == "--no-pitch")
 			p.bypass_pitch = true;
 		else if (a == "--bypass")
 			bypass = true;

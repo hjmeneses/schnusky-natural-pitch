@@ -173,6 +173,8 @@ Procesar distinto cada tipo de sonido.
 - Formantes: `setFormantFactor(Resonance, compensatePitch = true)` y `setFormantBase` con el F0 de YIN (la librería lo pide como fracción de la frecuencia de muestreo, no en Hz). PSOLA sigue corriendo neutro para que YIN alimente al clasificador y a la base de formantes; el clasificador usa el retraso del motor activo.
 - Cambiar de motor en vivo: 10 ms de fundido de salida, cambio con reinicio de ambos motores y 10 ms de entrada (la latencia cambia, no se puede mezclar).
 - Medido: −7.50 / −12.00 st exactos en vocal sintética y en voz TTS (femenina 211 Hz y masculina 90 Hz); envolvente promedio de la voz ×0.99 con Resonance 0 y ×0.88–0.90 con 60 %. En vocal sintética de 180 Hz, F2 queda +11 % (la librería estima la envolvente con armónicos muy separados). 8 cambios de motor sobre un tono: paso máximo 0.0087 (un tono de 200 Hz da 0.0065).
+- **Ventana del modo Creativo** (Advanced, solo visible en Creativo): 80 ms (definida, 101 ms de latencia, por defecto), 120 ms (151 ms) o 160 ms (201 ms). Salto = ¼ de la ventana. Escuchado con voz real (~98 Hz): 80 ms suena bien; 160 ms da un efecto *wider*, más abierto y con algo de espacio, inusual pero no malo. Las tres instancias de Stretch se preparan en `prepare()` y el cambio en vivo usa el mismo fundido que el cambio de motor. El historial del clasificador de sonidos subió a 240 ms para cubrir la ventana más larga.
+- Ojo al probar: con voces TTS el Creativo suena "cuadrado" (su onda es muy regular); juzgarlo con voz real.
 - Pendiente del Hito 4: la gráfica de envolvente LPC con F1–F3 en el editor.
 
 **Modo Creative (hasta −12 semitonos):**

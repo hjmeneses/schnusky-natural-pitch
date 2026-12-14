@@ -29,6 +29,7 @@ struct VoiceParams {
 	float silence_gate_db = 0.0f;     // how much quieter silence gets (0 = off)
 	bool creative =
 		false; // pitch engine: false = PSOLA (natural, ~19 ms), true = Stretch (to -12 st, high latency)
+	int creative_window = 0; // Stretch window: 0 = 80 ms (defined), 1 = 120 ms, 2 = 160 ms (wider)
 	bool bypass_awareness = false;
 	bool bypass_pitch = false;
 	bool bypass_hpf = false;
@@ -44,6 +45,10 @@ float depth_to_pitch_st(float depth);
 float resonance_to_formant(float resonance);
 // Pitch the engine applies for these parameters, in semitones (Creative stretches Depth to -12 st)
 float pitch_st(const VoiceParams &p); // formant factor: 1 at 0 %, 0.85 (-15 %) at 100 %
+// Pitch engine as one number: 0 = PSOLA, 1..kCreativeWindows = Stretch with that window
+inline constexpr int kCreativeWindows = 3;
+inline constexpr double kCreativeWindowMs[kCreativeWindows] = {80.0, 120.0, 160.0};
+int pitch_mode(const VoiceParams &p);
 float presence_to_bell_db(float presence);
 float naturalness_to_ratio(float naturalness);
 
@@ -76,15 +81,15 @@ public:
 	double sample_rate() const { return sample_rate_; }
 	int latency_samples() const;
 	double latency_ms() const { return 1000.0 * latency_samples() / sample_rate_; }
-	// Latency with a given pitch engine (for showing it before the change reaches the audio thread)
-	double latency_ms(bool creative) const;
+	// Latency with a given pitch mode (pitch_mode()), for showing it before the change reaches the audio thread
+	double latency_ms(int mode) const;
 
 	// Delay of the half-band pair, measured once in prepare() with an impulse
 	int halfband_delay() const { return halfband_delay_; }
 
 	// Pitch stage alone, in samples (of the engine selected now)
 	int pitch_latency() const;
-	bool creative() const { return a_creative_.load(std::memory_order_relaxed); }
+	int mode() const { return a_mode_.load(std::memory_order_relaxed); }
 
 	// Detected F0 in Hz, 0 when unvoiced (audio thread)
 	float f0_hz() const { return psola_.detector().f0_hz(); }
@@ -115,7 +120,7 @@ private:
 	std::atomic<float> a_threshold_{-22.0f}, a_ceiling_{-1.0f};
 	std::atomic<float> a_breath_db_{0.0f}, a_gate_db_{0.0f};
 	std::atomic<unsigned> a_bypass_{0};
-	std::atomic<bool> a_creative_{false};
+	std::atomic<int> a_mode_{0};
 
 	double sample_rate_ = 48000.0;
 	int halfband_delay_ = 0;
@@ -134,12 +139,12 @@ private:
 	int pitch_delay_ = 0; // same for the pitch veto, which needs a longer fade
 
 	PsolaShifter psola_;
-	StretchShifter stretch_;
-	// Engine in use, and the switch between engines: fade out, swap and reset, fade back in
-	bool creative_ = false;
+	StretchShifter stretch_[kCreativeWindows];
+	// Engine in use (pitch_mode), and the switch between engines: fade out, swap and reset, fade back in
+	int mode_ = 0;
 	int switch_pos_ = 0, switch_len_ = 480;
 	bool switching_ = false;
-	int stretch_aware_delay_ = 0;
+	int stretch_aware_delay_[kCreativeWindows] = {};
 	Biquad hpf_, shelf_, bell_;
 	Saturator saturator_;
 	Compressor compressor_;

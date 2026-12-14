@@ -93,6 +93,11 @@ float pitch_st(const VoiceParams &p)
 	return depth_to_pitch_st(p.depth) * (p.creative ? 3.0f : 1.0f);
 }
 
+int pitch_mode(const VoiceParams &p)
+{
+	return p.creative ? 1 + std::clamp(p.creative_window, 0, kCreativeWindows - 1) : 0;
+}
+
 // 0 % -> -3 dB, 50 % -> +1 dB, 100 % -> +5 dB around 3.5 kHz
 float presence_to_bell_db(float presence)
 {
@@ -152,9 +157,11 @@ void VoiceEngine::prepare(double sample_rate)
 	};
 	aware_delay_ = std::max(voicing_.min_delay(), psola_.latency() - ms(kAwareAnticipationMs));
 	pitch_delay_ = std::max(voicing_.min_delay(), psola_.latency() - ms(kPitchAnticipationMs));
-	stretch_.prepare(sample_rate);
-	stretch_aware_delay_ =
-		std::clamp(stretch_.latency() - ms(kAwareAnticipationMs), voicing_.min_delay(), voicing_.max_delay());
+	for (int w = 0; w < kCreativeWindows; ++w) {
+		stretch_[w].prepare(sample_rate, kCreativeWindowMs[w] * 0.001);
+		stretch_aware_delay_[w] = std::clamp(stretch_[w].latency() - ms(kAwareAnticipationMs),
+						     voicing_.min_delay(), voicing_.max_delay());
+	}
 	switch_len_ = std::max(1, ms(kSwitchFadeMs));
 	saturator_.prepare();
 	compressor_.prepare(sample_rate);
@@ -178,12 +185,13 @@ void VoiceEngine::prepare(double sample_rate)
 
 void VoiceEngine::reset()
 {
-	creative_ = a_creative_.load();
+	mode_ = a_mode_.load();
 	switching_ = false;
 	switch_pos_ = 0;
 	apply_pitch_targets();
 	psola_.reset();
-	stretch_.reset();
+	for (auto &s : stretch_)
+		s.reset();
 	voicing_.reset();
 	sound_ = Sound::Silence;
 	for (SmoothedParam *p : {&aw_body_, &aw_presence_, &aw_warmth_, &aw_key_, &aw_gain_})
@@ -242,17 +250,19 @@ void VoiceEngine::set_params(const VoiceParams &p)
 	b |= p.bypass_pitch ? kBypassPitch : 0u;
 	b |= p.bypass_awareness ? kBypassAware : 0u;
 	a_bypass_.store(b);
-	a_creative_.store(p.creative);
+	a_mode_.store(pitch_mode(p));
 }
 
 int VoiceEngine::pitch_latency() const
 {
-	return a_creative_.load(std::memory_order_relaxed) ? stretch_.latency() : psola_.latency();
+	const int m = a_mode_.load(std::memory_order_relaxed);
+	return m > 0 ? stretch_[m - 1].latency() : psola_.latency();
 }
 
-double VoiceEngine::latency_ms(bool creative) const
+double VoiceEngine::latency_ms(int mode) const
 {
-	const int pitch = creative ? stretch_.latency() : psola_.latency();
+	const int m = std::clamp(mode, 0, kCreativeWindows);
+	const int pitch = m > 0 ? stretch_[m - 1].latency() : psola_.latency();
 	return 1000.0 * (pitch + halfband_delay_ + limiter_.latency()) / sample_rate_;
 }
 
@@ -271,11 +281,11 @@ float VoiceEngine::target_ratio() const
 // Both engines get their targets; the idle one is kept neutral so it stays cheap and ready
 void VoiceEngine::apply_pitch_targets()
 {
-	if (creative_) {
+	if (mode_ > 0) {
 		const bool off = a_bypass_.load(std::memory_order_relaxed) & kBypassPitch;
 		const float st = off ? 0.0f : 3.0f * depth_to_pitch_st(a_depth_.load(std::memory_order_relaxed));
-		stretch_.set_semitones(st);
-		stretch_.set_formant(target_formant());
+		stretch_[mode_ - 1].set_semitones(st);
+		stretch_[mode_ - 1].set_formant(target_formant());
 		psola_.set_ratio(1.0f); // still runs: its YIN feeds the voicing classifier and the formant base
 		psola_.set_formant(1.0f);
 	} else {
@@ -354,11 +364,11 @@ float VoiceEngine::process(float in)
 	// Classify the input; the chain below works on the sample from the pitch stage's latency ago
 	voicing_.push(in, psola_.detector().voiced());
 	const bool aware = !(a_bypass_.load(std::memory_order_relaxed) & kBypassAware);
-	sound_ = voicing_.at(creative_ ? stretch_aware_delay_ : aware_delay_);
+	sound_ = voicing_.at(mode_ > 0 ? stretch_aware_delay_[mode_ - 1] : aware_delay_);
 	psola_.set_allowed(!aware || sound_treatment(voicing_.at(pitch_delay_), 1.0f, 0.0f, 0.0f).pitch);
 
 	// Engine switch requested: fade out, swap, fade back in (the latency changes, so no crossfade)
-	if (!switching_ && a_creative_.load(std::memory_order_relaxed) != creative_) {
+	if (!switching_ && a_mode_.load(std::memory_order_relaxed) != mode_) {
 		switching_ = true;
 		switch_pos_ = switch_len_;
 	}
@@ -384,19 +394,21 @@ float VoiceEngine::process(float in)
 	const float aw_warmth = aw_warmth_.next(), aw_key = aw_key_.next(), aw_gain = aw_gain_.next();
 
 	float x = psola_.process(in);
-	if (creative_) {
+	if (mode_ > 0) {
+		StretchShifter &st = stretch_[mode_ - 1];
 		if (psola_.detector().voiced())
-			stretch_.set_f0(psola_.detector().f0_hz());
-		x = stretch_.process(in);
+			st.set_f0(psola_.detector().f0_hz());
+		x = st.process(in);
 	}
 	if (switching_) {
 		// switch_pos_: switch_len_ .. 1 fading out, swap, then -switch_len_ .. -1 fading in
 		const float k = static_cast<float>(std::abs(switch_pos_)) / static_cast<float>(switch_len_);
 		x *= switch_pos_ > 0 ? k : 1.0f - k;
 		if (switch_pos_ == 1) {
-			creative_ = !creative_;
+			mode_ = a_mode_.load(std::memory_order_relaxed);
 			psola_.reset();
-			stretch_.reset();
+			if (mode_ > 0)
+				stretch_[mode_ - 1].reset();
 			apply_pitch_targets();
 			switch_pos_ = -switch_len_;
 		} else if (switch_pos_ == -1) {

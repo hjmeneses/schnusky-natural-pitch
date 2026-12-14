@@ -189,8 +189,8 @@ EditorDialog::EditorDialog(obs_source_t *filter, std::shared_ptr<TelemetryBuffer
 	// Latency depends only on the sample rate and the pitch engine: the same engine, prepared once
 	VoiceEngine probe;
 	probe.prepare(sample_rate_);
-	latency_ms_[0] = probe.latency_ms(false);
-	latency_ms_[1] = probe.latency_ms(true);
+	for (int m = 0; m <= kCreativeWindows; ++m)
+		latency_ms_[m] = probe.latency_ms(m);
 
 	sync_from_settings();
 
@@ -533,7 +533,7 @@ void EditorDialog::sync_from_settings()
 	protection_value_->setText(QStringLiteral("%1 %").arg(obs_data_get_int(s, key::naturalness)));
 	pitch_value_->setText(p.bypass_pitch ? tr_("Editor.Off")
 					     : QStringLiteral("%1 st").arg(double(pitch_st(p)), 0, 'f', 1));
-	latency_value_->setText(QStringLiteral("%1 ms").arg(latency_ms_[p.creative ? 1 : 0], 0, 'f', 2));
+	latency_value_->setText(QStringLiteral("%1 ms").arg(latency_ms_[pitch_mode(p)], 0, 'f', 2));
 	formant_value_->setText(
 		p.bypass_pitch ? tr_("Editor.Off")
 			       : QStringLiteral("%1 %").arg(100.0 * (double(resonance_to_formant(p.resonance)) - 1.0),

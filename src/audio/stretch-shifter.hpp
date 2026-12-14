@@ -17,7 +17,9 @@ public:
 	StretchShifter(const StretchShifter &) = delete;
 	StretchShifter &operator=(const StretchShifter &) = delete;
 
-	void prepare(double sample_rate);
+	// block_seconds: analysis window. 80 ms holds about 7 periods of a 90 Hz voice, enough for -12 st; longer
+	// windows smear each frame over more time, which listeners hear as a wider, roomier voice.
+	void prepare(double sample_rate, double block_seconds);
 	void reset();
 
 	// Audio thread

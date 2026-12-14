@@ -8,11 +8,8 @@ namespace snp {
 
 namespace {
 
-// Block and hop for a speaking voice: 80 ms holds about 7 periods of a 90 Hz voice (enough to resolve its
-// harmonics for -12 st), 20 ms hops. The library's default (120 / 30 ms) costs ~50 ms more latency for no
-// audible gain on speech.
-constexpr double kBlockSeconds = 0.08;
-constexpr double kIntervalSeconds = 0.02;
+// Hop = a quarter of the block, as the library's own presets do
+constexpr double kHopPerBlock = 0.25;
 
 } // namespace
 
@@ -25,14 +22,14 @@ StretchShifter::StretchShifter() : impl_(std::make_unique<Impl>()) {}
 
 StretchShifter::~StretchShifter() = default;
 
-void StretchShifter::prepare(double sample_rate)
+void StretchShifter::prepare(double sample_rate, double block_seconds)
 {
 	sample_rate_ = sample_rate;
 	auto &s = impl_->stretch;
 	// Split computation spreads each block's FFT work over the hop, so no single sample pays for a whole
 	// block (OBS hands the filter small buffers); it adds one hop of latency.
-	s.configure(1, static_cast<int>(std::lround(sample_rate * kBlockSeconds)),
-		    static_cast<int>(std::lround(sample_rate * kIntervalSeconds)), true);
+	s.configure(1, static_cast<int>(std::lround(sample_rate * block_seconds)),
+		    static_cast<int>(std::lround(sample_rate * block_seconds * kHopPerBlock)), true);
 	latency_ = s.inputLatency() + s.outputLatency();
 	reset();
 }

@@ -47,18 +47,20 @@ bool macro_modified(obs_properties_t *, obs_property_t *, obs_data_t *s)
 }
 
 // The latency line follows the engine chosen in the dialog (OBS has no way for a filter to report it)
-void set_latency_text(obs_property_t *lat, const Filter *f, bool creative)
+void set_latency_text(obs_property_t *lat, const Filter *f, int mode)
 {
 	char info[200];
-	std::snprintf(info, sizeof info, obs_module_text(creative ? "Latency.ValueCreative" : "Latency.Value"),
-		      f ? f->engine.latency_ms(creative) : 0.0);
+	std::snprintf(info, sizeof info, obs_module_text(mode > 0 ? "Latency.ValueCreative" : "Latency.Value"),
+		      f ? f->engine.latency_ms(mode) : 0.0);
 	obs_property_set_description(lat, info);
 }
 
 bool engine_modified(obs_properties_t *props, obs_property_t *, obs_data_t *s)
 {
 	set_latency_text(obs_properties_get(props, S_LATENCY),
-			 static_cast<const Filter *>(obs_properties_get_param(props)), read_params(s).creative);
+			 static_cast<const Filter *>(obs_properties_get_param(props)), pitch_mode(read_params(s)));
+	// The window only matters for the Creative engine (obs_properties_get also looks inside groups)
+	obs_property_set_visible(obs_properties_get(props, key::creative_window), read_params(s).creative);
 	return true;
 }
 
@@ -187,7 +189,7 @@ obs_properties_t *get_properties(void *data)
 
 	// Latency of the current mode, read only (OBS has no way for a filter to report it)
 	obs_property_t *lat = obs_properties_add_text(props, S_LATENCY, "", OBS_TEXT_INFO);
-	set_latency_text(lat, f, f && f->engine.creative());
+	set_latency_text(lat, f, f ? f->engine.mode() : 0);
 	obs_property_set_long_description(lat, obs_module_text("Latency.Tip"));
 
 	obs_properties_t *adv = obs_properties_create();
@@ -211,6 +213,13 @@ obs_properties_t *get_properties(void *data)
 	obs_property_list_add_string(engine, obs_module_text("PitchEngine.Creative"), "creative");
 	obs_property_set_long_description(engine, obs_module_text("PitchEngine.Tip"));
 	obs_property_set_modified_callback(engine, engine_modified);
+	obs_property_t *window = obs_properties_add_list(adv, key::creative_window, obs_module_text("CreativeWindow"),
+							 OBS_COMBO_TYPE_LIST, OBS_COMBO_FORMAT_INT);
+	obs_property_list_add_int(window, obs_module_text("CreativeWindow.80"), 80);
+	obs_property_list_add_int(window, obs_module_text("CreativeWindow.120"), 120);
+	obs_property_list_add_int(window, obs_module_text("CreativeWindow.160"), 160);
+	obs_property_set_long_description(window, obs_module_text("CreativeWindow.Tip"));
+	obs_property_set_modified_callback(window, engine_modified);
 	p = obs_properties_add_bool(adv, key::bypass_awareness, obs_module_text("Bypass.Awareness"));
 	obs_property_set_long_description(p, obs_module_text("Bypass.Awareness.Tip"));
 	obs_properties_add_bool(adv, key::bypass_pitch, obs_module_text("Bypass.Pitch"));
