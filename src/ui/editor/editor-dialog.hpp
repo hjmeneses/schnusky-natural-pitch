@@ -2,6 +2,7 @@
 
 #include "../../audio/voice-engine.hpp"
 #include "../../filter-settings.hpp"
+#include "formant-analyzer.hpp"
 #include "telemetry-buffer.hpp"
 
 #include <obs-module.h>
@@ -12,6 +13,7 @@
 #include <functional>
 #include <iterator>
 #include <memory>
+#include <vector>
 
 class QAbstractButton;
 class QButtonGroup;
@@ -78,6 +80,13 @@ private:
 	QWidget *adv_body_ = nullptr;
 	QWidget *build_engine_choice(QWidget *parent);
 	QWidget *build_dynamics(QWidget *parent);
+	void update_formants();
+	FormantAnalyzer analyzer_;
+	FormantFrame formants_in_, formants_out_;
+	std::vector<float> tap_in_, tap_out_;
+	uint32_t tap_seen_ = 0;
+	int unvoiced_ticks_ = 0;
+	QButtonGroup *view_ = nullptr;
 	QWidget *build_stages(QWidget *parent);
 
 	// Advanced sliders (compressor, limiter, breaths, gate): slider units = value * scale

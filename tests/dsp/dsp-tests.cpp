@@ -2,6 +2,7 @@
 
 #include "../../src/audio/presets.hpp"
 #include "../../src/audio/voice-engine.hpp"
+#include "../../src/ui/editor/formant-analyzer.hpp"
 #include "../../src/ui/editor/telemetry-buffer.hpp"
 
 #include <algorithm>
@@ -783,6 +784,62 @@ int main()
 		const double curve = snp::VoiceEngine::eq_response_db(q, fs, 250.0);
 		check(std::fabs(measured - curve) < 0.3, "Engine at 250 Hz matches the drawn curve (dB diff)",
 		      measured - curve);
+	}
+
+	std::puts("-- Editor: LPC formant graph (milestone 4)");
+	{
+		snp::FormantAnalyzer fa;
+		const struct {
+			double f0, f1, f2, f3;
+		} vowels[] = {{120, 700, 1200, 2600}, {210, 300, 2200, 3000}, {100, 500, 1500, 2500}};
+		for (const auto &v : vowels) {
+			for (double rate : {44100.0, 48000.0}) {
+				const auto x = synth_vowel(rate, v.f0, v.f0, 0.5, v.f1, v.f2, v.f3);
+				const int n = snp::FormantAnalyzer::window_samples(rate);
+				const auto fr = fa.analyze(x.data() + x.size() - size_t(n), n, rate);
+				const double want[3] = {v.f1, v.f2, v.f3};
+				// LPC leans toward the nearest harmonic when F1 sits under 2 x F0 (high voice, closed vowel):
+				// a known limit of the method, so F1 gets 25 % there and 8 % elsewhere
+				const double tol1 = v.f1 < 2.0 * v.f0 ? 0.25 : 0.08;
+				double worst = std::fabs(fr.formant_hz[0] / want[0] - 1.0) * (0.08 / tol1);
+				for (int k = 1; k < 3; ++k)
+					worst = std::max(worst, std::fabs(fr.formant_hz[size_t(k)] / want[k] - 1.0));
+				char label[128];
+				std::snprintf(
+					label, sizeof label,
+					"%.1f kHz, F0 %.0f: F1-F3 %.0f / %.0f / %.0f Hz (want %.0f / %.0f / %.0f)",
+					rate / 1000, v.f0, fr.formant_hz[0], fr.formant_hz[1], fr.formant_hz[2], v.f1,
+					v.f2, v.f3);
+				check(fr.valid && worst < 0.08, label, worst);
+			}
+		}
+		// Resonance shows up in the graph: the engine's output formants move down by its factor
+		const double rate = 48000.0;
+		const auto x = synth_vowel(rate, 120, 120, 1.0);
+		snp::VoiceParams p;
+		p.depth = 0.0f;
+		p.resonance = 1.0f;
+		p.bypass_eq = p.bypass_saturation = true;
+		const auto y = run_engine(x, rate, p);
+		const int n = snp::FormantAnalyzer::window_samples(rate);
+		const auto fi = fa.analyze(x.data() + x.size() - size_t(n), n, rate);
+		const auto fo = fa.analyze(y.data() + y.size() - size_t(n), n, rate);
+		const double k1 = fo.formant_hz[0] / fi.formant_hz[0], k2 = fo.formant_hz[1] / fi.formant_hz[1];
+		char label[96];
+		std::snprintf(label, sizeof label,
+			      "Resonance 100 %% in the graph: F1 x%.3f, F2 x%.3f (want x0.85, 6 %%)", k1, k2);
+		check(std::fabs(k1 / 0.85 - 1) < 0.06 && std::fabs(k2 / 0.85 - 1) < 0.06, label, k1);
+		// Silence: nothing to show, no NaN
+		std::vector<float> zeros(size_t(n), 0.0f);
+		check(!fa.analyze(zeros.data(), n, rate).valid, "Silence: no formants", 0);
+
+		snp::SampleTap tap;
+		for (int i = 0; i < 10000; ++i)
+			tap.push(float(i), float(-i));
+		float ti[4], to[4];
+		const uint32_t got = tap.copy_latest(ti, to, 4);
+		check(got == 4 && ti[0] == 9996.0f && ti[3] == 9999.0f && to[3] == -9999.0f,
+		      "Sample tap: newest samples in order", ti[3]);
 	}
 
 	std::puts("-- Editor: telemetry SPSC buffer");

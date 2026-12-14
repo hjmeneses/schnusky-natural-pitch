@@ -449,12 +449,41 @@ QWidget *EditorDialog::build_advanced()
 
 	graph_ = new ResponseGraph(adv_body_);
 	graph_->set_labels(tr_("Editor.Body"), tr_("Presence"));
-	graph_->setToolTip(tr_("Editor.Graph.Tip"));
+	graph_->set_empty_text(tr_("Editor.Formants.Empty"));
 	graph_->on_band_moved = [this](int band, double hz, bool final) {
 		const char *k = band == 0 ? key::shelf_hz : key::presence_hz;
 		write([&](obs_data_t *s) { obs_data_set_int(s, k, static_cast<long long>(hz)); }, final);
 	};
-	body->addWidget(graph_, 1);
+	graph_->set_view(ResponseGraph::View::Formants);
+
+	// Graph view: the live formants (milestone 4) or the EQ curve with its draggable points
+	auto *graph_col = new QVBoxLayout();
+	graph_col->setSpacing(6);
+	auto *views = new QHBoxLayout();
+	views->setSpacing(6);
+	view_ = new QButtonGroup(adv_body_);
+	view_->setExclusive(true);
+	const std::pair<ResponseGraph::View, const char *> view_items[] = {{ResponseGraph::View::Formants,
+									    "Editor.View.Formants"},
+									   {ResponseGraph::View::Eq, "Editor.View.Eq"}};
+	for (const auto &[v, label] : view_items) {
+		auto *b = new QPushButton(tr_(label), adv_body_);
+		b->setObjectName("choice");
+		b->setCheckable(true);
+		b->setChecked(v == ResponseGraph::View::Formants);
+		b->setCursor(Qt::PointingHandCursor);
+		view_->addButton(b, int(v));
+		views->addWidget(b, 1);
+	}
+	connect(view_, &QButtonGroup::idClicked, this, [this](int id) {
+		const auto v = ResponseGraph::View(id);
+		graph_->set_view(v);
+		graph_->setToolTip(v == ResponseGraph::View::Eq ? tr_("Editor.Graph.Tip") : tr_("Editor.Formants.Tip"));
+	});
+	graph_->setToolTip(tr_("Editor.Formants.Tip"));
+	graph_col->addLayout(views);
+	graph_col->addWidget(graph_, 1);
+	body->addLayout(graph_col, 1);
 	col->addWidget(adv_body_);
 
 	connect(toggle, &QToolButton::toggled, this, [this, toggle](bool open) {
@@ -787,9 +816,57 @@ void EditorDialog::on_tick()
 	for (float &v : sound_votes_)
 		v *= 0.75f;
 
+	// Formants: about 10 analyses a second, only while that view is on screen
+	if (tick_ % 3 == 0 && graph_->view() == ResponseGraph::View::Formants && adv_body_->isVisible())
+		update_formants();
+
 	// Pick up changes made in OBS's own properties panel (4 times a second is plenty)
 	if (++tick_ % 8 == 0)
 		sync_from_settings();
+}
+
+// LPC of the newest ~40 ms of input and output. Only voiced audio updates the picture (consonants and
+// pauses have no formants to show); the last voiced shape stays, dimmed, through pauses.
+void EditorDialog::update_formants()
+{
+	const uint32_t written = telemetry_->tap.written();
+	if (written == tap_seen_)
+		return;
+	tap_seen_ = written;
+	const int n = FormantAnalyzer::window_samples(sample_rate_);
+	tap_in_.resize(size_t(n));
+	tap_out_.resize(size_t(n));
+	if (telemetry_->tap.copy_latest(tap_in_.data(), tap_out_.data(), uint32_t(n)) < uint32_t(n))
+		return;
+
+	const bool voiced = f0_hold_ > 12; // a voiced block arrived within the last ~0.1 s
+	if (voiced) {
+		const FormantFrame in = analyzer_.analyze(tap_in_.data(), n, sample_rate_);
+		const FormantFrame out = analyzer_.analyze(tap_out_.data(), n, sample_rate_);
+		// Light smoothing so the curve breathes with the voice without jittering
+		auto blend = [](FormantFrame &shown, const FormantFrame &f) {
+			if (!f.valid)
+				return;
+			if (!shown.valid) {
+				shown = f;
+				return;
+			}
+			for (size_t i = 0; i < shown.envelope_db.size(); ++i)
+				shown.envelope_db[i] = 0.6f * shown.envelope_db[i] + 0.4f * f.envelope_db[i];
+			for (size_t k = 0; k < 3; ++k) {
+				const float a = shown.formant_hz[k], b = f.formant_hz[k];
+				shown.formant_hz[k] = (a > 0.0f && b > 0.0f && std::fabs(b / a - 1.0f) < 0.3f)
+							      ? 0.6f * a + 0.4f * b
+							      : b;
+			}
+		};
+		blend(formants_in_, in);
+		blend(formants_out_, out);
+		unvoiced_ticks_ = 0;
+	} else {
+		++unvoiced_ticks_;
+	}
+	graph_->set_formants(formants_in_, formants_out_, unvoiced_ticks_ > 3);
 }
 
 // --- editor.hpp ----------------------------------------------------------------------------------

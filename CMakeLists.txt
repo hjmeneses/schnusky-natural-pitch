@@ -90,6 +90,8 @@ if(ENABLE_EDITOR)
       src/ui/editor/editor.hpp
       src/ui/editor/editor-dialog.cpp
       src/ui/editor/editor-dialog.hpp
+      src/ui/editor/formant-analyzer.cpp
+      src/ui/editor/formant-analyzer.hpp
       src/ui/editor/level-meter.cpp
       src/ui/editor/level-meter.hpp
       src/ui/editor/response-graph.cpp

@@ -128,8 +128,10 @@ obs_audio_data *filter_audio(void *data, obs_audio_data *audio)
 		for (size_t c = 0; c < channels; ++c)
 			if (ch[c])
 				ch[c][i] = y;
-		if (listening)
+		if (listening) {
 			f->accumulator.add(m, y);
+			f->telemetry->tap.push(m, y);
+		}
 	}
 	if (listening)
 		f->accumulator.flush(*f->telemetry, f->engine.gain_reduction_db(), f->engine.f0_hz(),

@@ -44,7 +44,7 @@ El plugin funciona aunque nadie abra el editor. Las dos capas leen y escriben lo
 |---|---|---|---|
 | Medidor superior | Nivel de entrada y salida | + espectro | igual |
 | Presets y sliders | ✅ | ✅ | ✅ |
-| Gráfica inferior | **Curva del EQ** (shelf + bell) | Curva del EQ | **Envolvente LPC con F1, F2, F3** |
+| Gráfica inferior | **Curva del EQ** (shelf + bell) | Curva del EQ | **Envolvente LPC con F1, F2, F3** (vista *Formantes*, por defecto; la *Curva EQ* sigue a un clic) |
 | Pitch shift | Oculto | ✅ | ✅ |
 | Formant shift | Oculto | Oculto | ✅ |
 | F0 | Oculto | ✅ en vivo (YIN) | ✅ |

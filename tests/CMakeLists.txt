@@ -35,7 +35,7 @@ else()
   target_compile_options(snp-dsp PUBLIC -Wall -Wextra)
 endif()
 
-add_executable(dsp-tests dsp/dsp-tests.cpp)
+add_executable(dsp-tests dsp/dsp-tests.cpp ../src/ui/editor/formant-analyzer.cpp)
 find_package(Threads REQUIRED)
 target_link_libraries(dsp-tests PRIVATE snp-dsp Threads::Threads)
 
