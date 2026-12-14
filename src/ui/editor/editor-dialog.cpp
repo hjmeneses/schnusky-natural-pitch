@@ -29,8 +29,11 @@
 #include <QToolButton>
 #include <QVBoxLayout>
 
+#include <algorithm>
 #include <cmath>
+#include <initializer_list>
 #include <numbers>
+#include <utility>
 #include <unordered_map>
 
 namespace snp {
@@ -408,9 +411,14 @@ QWidget *EditorDialog::build_advanced()
 	col->addLayout(head);
 
 	adv_body_ = new QWidget(box);
-	auto *body = new QHBoxLayout(adv_body_);
+	auto *adv_col = new QVBoxLayout(adv_body_);
+	adv_col->setContentsMargins(0, 0, 0, 0);
+	adv_col->setSpacing(12);
+	adv_col->addWidget(build_engine_choice(adv_body_));
+	auto *body = new QHBoxLayout();
 	body->setContentsMargins(0, 0, 0, 0);
 	body->setSpacing(14);
+	adv_col->addLayout(body);
 
 	auto *table = new QWidget(adv_body_);
 	table->setObjectName("infoTable");
@@ -447,6 +455,54 @@ QWidget *EditorDialog::build_advanced()
 		QTimer::singleShot(0, this, [this] { fit_height(); });
 	});
 	return box;
+}
+
+// Pitch engine and, for Creative, its window: segmented buttons in the preset style
+QWidget *EditorDialog::build_engine_choice(QWidget *parent)
+{
+	auto *w = new QWidget(parent);
+	auto *grid = new QGridLayout(w);
+	grid->setContentsMargins(0, 0, 0, 0);
+	grid->setHorizontalSpacing(10);
+	grid->setVerticalSpacing(8);
+
+	auto add_group = [&](int r, const char *label, const char *tip, QButtonGroup *&group,
+			     std::initializer_list<std::pair<int, const char *>> items) {
+		auto *l = new QLabel(tr_(label), w);
+		l->setObjectName("choiceLabel");
+		l->setToolTip(tr_(tip));
+		grid->addWidget(l, r, 0);
+		group = new QButtonGroup(w);
+		group->setExclusive(true);
+		int c = 1;
+		for (const auto &[id, text] : items) {
+			auto *b = new QPushButton(tr_(text), w);
+			b->setObjectName("choice");
+			b->setCheckable(true);
+			b->setCursor(Qt::PointingHandCursor);
+			b->setToolTip(tr_(tip));
+			group->addButton(b, id);
+			grid->addWidget(b, r, c++);
+		}
+		return l;
+	};
+	add_group(0, "PitchEngine", "PitchEngine.Tip", engine_,
+		  {{0, "Editor.Engine.Natural"}, {1, "Editor.Engine.Creative"}});
+	QLabel *wl = add_group(1, "Editor.Window", "CreativeWindow.Tip", window_,
+			       {{80, "Editor.Window.80"}, {120, "Editor.Window.120"}, {160, "Editor.Window.160"}});
+	for (int c = 1; c <= 3; ++c)
+		grid->setColumnStretch(c, 1);
+	// The window row shows only for Creative; keep its widgets together to hide them as one
+	window_row_ = wl;
+
+	connect(engine_, &QButtonGroup::idClicked, this, [this](int id) {
+		write([&](obs_data_t *s) { obs_data_set_string(s, key::pitch_engine, id ? "creative" : "psola"); },
+		      true);
+		QTimer::singleShot(0, this, [this] { fit_height(); });
+	});
+	connect(window_, &QButtonGroup::idClicked, this,
+		[this](int ms) { write([&](obs_data_t *s) { obs_data_set_int(s, key::creative_window, ms); }, true); });
+	return w;
 }
 
 QWidget *EditorDialog::build_footer()
@@ -534,6 +590,18 @@ void EditorDialog::sync_from_settings()
 	pitch_value_->setText(p.bypass_pitch ? tr_("Editor.Off")
 					     : QStringLiteral("%1 st").arg(double(pitch_st(p)), 0, 'f', 1));
 	latency_value_->setText(QStringLiteral("%1 ms").arg(latency_ms_[pitch_mode(p)], 0, 'f', 2));
+	if (QAbstractButton *b = engine_->button(p.creative ? 1 : 0); b && !b->isChecked()) {
+		QSignalBlocker blk(b);
+		b->setChecked(true);
+	}
+	const int window_ms = int(kCreativeWindowMs[std::clamp(p.creative_window, 0, kCreativeWindows - 1)]);
+	if (QAbstractButton *b = window_->button(window_ms); b && !b->isChecked()) {
+		QSignalBlocker blk(b);
+		b->setChecked(true);
+	}
+	window_row_->setVisible(p.creative);
+	for (QAbstractButton *b : window_->buttons())
+		b->setVisible(p.creative);
 	formant_value_->setText(
 		p.bypass_pitch ? tr_("Editor.Off")
 			       : QStringLiteral("%1 %").arg(100.0 * (double(resonance_to_formant(p.resonance)) - 1.0),

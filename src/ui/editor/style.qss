@@ -157,3 +157,30 @@
 #footer:hover {
 	border-color: #3b5a52;
 }
+
+#choiceLabel {
+	color: #8aa29b;
+	font-size: 13px;
+	min-width: 110px;
+}
+
+#choice {
+	min-height: 30px;
+	border-radius: 8px;
+	font-size: 13px;
+	color: #d5e3df;
+	background: #1a2327;
+	border: 1px solid #2a363b;
+	padding: 0 10px;
+}
+
+#choice:hover {
+	border-color: #3b5a52;
+}
+
+#choice:checked {
+	color: #ffffff;
+	font-weight: 600;
+	background: #135c45;
+	border: 1px solid #34e0a1;
+}

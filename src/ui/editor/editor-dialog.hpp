@@ -69,10 +69,14 @@ private:
 	QTimer *timer_ = nullptr;
 	LevelMeter *meter_ = nullptr;
 	QButtonGroup *presets_ = nullptr;
+	QButtonGroup *engine_ = nullptr; // pitch engine: id 0 = Natural (PSOLA), 1 = Creative
+	QButtonGroup *window_ = nullptr; // Creative window: id = milliseconds
+	QWidget *window_row_ = nullptr;
 	MacroRow rows_[std::size(kMacroKeys)] = {}; // one per macro slider, same order
 	QPushButton *power_ = nullptr;
 	QAbstractButton *adv_toggle_ = nullptr;
 	QWidget *adv_body_ = nullptr;
+	QWidget *build_engine_choice(QWidget *parent);
 	ResponseGraph *graph_ = nullptr;
 	QLabel *protection_value_ = nullptr;
 	QLabel *latency_value_ = nullptr;
