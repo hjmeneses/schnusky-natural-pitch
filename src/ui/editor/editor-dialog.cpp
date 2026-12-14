@@ -43,7 +43,6 @@ QString tr_(const char *key)
 }
 
 const QColor kMint(0x34, 0xe0, 0xa1);
-const QColor kMintLight(0x5f, 0xf5, 0xc0);
 const QColor kIcon(0xc9, 0xd8, 0xd4);
 
 // --- Small painted glyphs (no icon fonts: they differ per platform) -----------------------------
