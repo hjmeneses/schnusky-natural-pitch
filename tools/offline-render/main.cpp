@@ -3,8 +3,12 @@
 //
 //   offline-render in.wav out.wav [--preset natural|broadcaster|cinematic|dark]
 //                  [--depth 0..100] [--warmth 0..100] [--presence 0..100] [--naturalness 0..100]
+//                  [--no-pitch] (Natural Depth only)
 //                  [--bypass]   (only the engine's delay, to line up an A/B pair)
+//
+// Prints the median F0 that YIN finds in the input and in the output, to check the pitch shift.
 
+#include "../../src/audio/pitch-detector-yin.hpp"
 #include "../../src/audio/presets.hpp"
 #include "../../src/audio/voice-engine.hpp"
 #include "wav.hpp"
@@ -20,7 +24,7 @@ int main(int argc, char **argv)
 {
 	if (argc < 3) {
 		std::fprintf(stderr, "usage: offline-render in.wav out.wav [--preset name] [--depth N] [--warmth N] "
-				     "[--presence N] [--naturalness N] [--bypass]\n");
+				     "[--presence N] [--naturalness N] [--no-pitch] [--bypass]\n");
 		return 2;
 	}
 
@@ -46,6 +50,8 @@ int main(int argc, char **argv)
 			p.presence = next();
 		else if (a == "--naturalness")
 			p.naturalness = next();
+		else if (a == "--no-pitch")
+			p.bypass_pitch = true;
 		else if (a == "--bypass")
 			bypass = true;
 		else {
@@ -54,7 +60,8 @@ int main(int argc, char **argv)
 		}
 	}
 	if (bypass) {
-		p.bypass_hpf = p.bypass_eq = p.bypass_saturation = p.bypass_compressor = p.bypass_limiter = true;
+		p.bypass_pitch = p.bypass_hpf = p.bypass_eq = p.bypass_saturation = p.bypass_compressor =
+			p.bypass_limiter = true;
 	}
 
 	wav::Audio in;
@@ -77,6 +84,17 @@ int main(int argc, char **argv)
 	out.channels = in.channels;
 	out.data.assign(in.channels, std::vector<float>(frames));
 
+	// F0 of the input and of the output, with two identical detectors (same window, so the same lag).
+	// Their floor is 40 Hz: the output can go below the engine's 70 Hz.
+	snp::PitchDetectorYin in_yin, out_yin;
+	in_yin.prepare(in.sample_rate, 40.0, 400.0);
+	out_yin.prepare(in.sample_rate, 40.0, 400.0);
+	std::vector<float> in_ring(8192, 0.0f), out_ring(8192, 0.0f);
+	// One slot per 256 samples of the input timeline; the output is compared at the same content
+	std::vector<float> f0_in((frames + lat) / 256 + 1, 0.0f), f0_out((frames + lat) / 256 + 1, 0.0f);
+	std::vector<float> wet(f0_in.size(), 0.0f);
+	long long out_pos = -1;
+
 	const auto t0 = std::chrono::steady_clock::now();
 	float peak = 0.0f;
 	for (size_t i = 0; i < frames + lat; ++i) {
@@ -87,7 +105,20 @@ int main(int argc, char **argv)
 			m /= in.channels;
 		}
 		const float y = engine.process(m);
+		if (i < frames) {
+			in_ring[i & 8191] = m;
+			in_yin.push(m, in_ring.data(), 8191, (long long)i);
+		}
+		if (i % 256 == 0)
+			f0_in[i / 256] = in_yin.f0_hz();
 		if (i >= size_t(lat)) {
+			++out_pos;
+			out_ring[size_t(out_pos & 8191)] = y;
+			out_yin.push(y, out_ring.data(), 8191, out_pos);
+			if (out_pos % 256 == 0) {
+				f0_out[size_t(out_pos / 256)] = out_yin.f0_hz();
+				wet[size_t(out_pos / 256)] = engine.pitch_wet();
+			}
 			for (int c = 0; c < in.channels; ++c)
 				out.data[c][i - lat] = y;
 			peak = std::max(peak, std::fabs(y));
@@ -103,5 +134,40 @@ int main(int argc, char **argv)
 	std::printf("%s: %.2f s, %d Hz, %d ch | latency %d samples (%.2f ms) | peak %.2f dBFS | %.0fx real time\n",
 		    argv[2], dur, in.sample_rate, in.channels, lat, engine.latency_ms(),
 		    20.0 * std::log10(peak + 1e-12), secs > 0 ? dur / secs : 0.0);
+
+	// Pitch shift where both input and output are voiced, frame by frame
+	std::vector<float> shift, in_hz;
+	int voiced_in = 0;
+	for (size_t k = 0; k < f0_in.size(); ++k) {
+		if (f0_in[k] > 0)
+			++voiced_in;
+		if (f0_in[k] > 0 && f0_out[k] > 0) {
+			shift.push_back(12.0f * std::log2(f0_out[k] / f0_in[k]));
+
+			in_hz.push_back(f0_in[k]);
+		}
+	}
+
+	auto pct = [](std::vector<float> v, double q) {
+		if (v.empty())
+			return 0.0f;
+		std::sort(v.begin(), v.end());
+		return v[size_t(q * double(v.size() - 1))];
+	};
+
+	// Steady frames: fully wet for the whole analysis window (~30 ms), so onsets do not count
+	std::vector<float> steady;
+	for (size_t k = 6; k < f0_in.size(); ++k) {
+		bool ok = f0_in[k] > 0 && f0_out[k] > 0;
+		for (size_t j = k - 6; ok && j <= k; ++j)
+			ok = wet[j] > 0.99f && f0_in[j] > 0;
+		if (ok)
+			steady.push_back(12.0f * std::log2(f0_out[k] / f0_in[k]));
+	}
+	std::printf(
+		"F0 in: median %.1f Hz | shift (both voiced, %d of %d frames): median %+.2f st, p10 %+.2f, p90 %+.2f\n",
+		pct(in_hz, 0.5), int(shift.size()), voiced_in, pct(shift, 0.5), pct(shift, 0.1), pct(shift, 0.9));
+	std::printf("steady voiced frames (%d): median %+.2f st, p10 %+.2f, p90 %+.2f\n", int(steady.size()),
+		    pct(steady, 0.5), pct(steady, 0.1), pct(steady, 0.9));
 	return 0;
 }

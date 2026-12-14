@@ -18,6 +18,7 @@ struct TelemetryRecord {
 	float out_peak = 0.0f; // linear
 	float out_rms = 0.0f;  // linear
 	float gain_reduction_db = 0.0f;
+	float f0_hz = 0.0f; // detected F0 at the end of the block, 0 = unvoiced
 };
 
 class TelemetryBuffer {
@@ -74,7 +75,7 @@ public:
 		++n_;
 	}
 
-	void flush(TelemetryBuffer &buf, float gain_reduction_db)
+	void flush(TelemetryBuffer &buf, float gain_reduction_db, float f0_hz = 0.0f)
 	{
 		if (n_ == 0)
 			return;
@@ -84,6 +85,7 @@ public:
 		r.in_rms = float(std::sqrt(in_sq_ / n_));
 		r.out_rms = float(std::sqrt(out_sq_ / n_));
 		r.gain_reduction_db = gain_reduction_db;
+		r.f0_hz = f0_hz;
 		buf.push(r);
 		*this = TelemetryAccumulator();
 	}

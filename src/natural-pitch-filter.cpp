@@ -114,7 +114,7 @@ obs_audio_data *filter_audio(void *data, obs_audio_data *audio)
 			f->accumulator.add(m, y);
 	}
 	if (listening)
-		f->accumulator.flush(*f->telemetry, f->engine.gain_reduction_db());
+		f->accumulator.flush(*f->telemetry, f->engine.gain_reduction_db(), f->engine.f0_hz());
 	return audio;
 }
 
@@ -181,6 +181,7 @@ obs_properties_t *get_properties(void *data)
 	obs_property_float_set_suffix(p, " dB");
 	p = obs_properties_add_float_slider(adv, key::ceiling, obs_module_text("Ceiling"), -12.0, 0.0, 0.1);
 	obs_property_float_set_suffix(p, " dBFS");
+	obs_properties_add_bool(adv, key::bypass_pitch, obs_module_text("Bypass.Pitch"));
 	obs_properties_add_bool(adv, key::bypass_hpf, obs_module_text("Bypass.Hpf"));
 	obs_properties_add_bool(adv, key::bypass_eq, obs_module_text("Bypass.Eq"));
 	obs_properties_add_bool(adv, key::bypass_saturation, obs_module_text("Bypass.Saturation"));

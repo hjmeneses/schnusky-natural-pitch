@@ -1,9 +1,10 @@
-// Offline DSP tests for Natural Depth (Hito 1). No OBS, no framework: each check prints and counts.
+// Offline DSP tests for Natural Depth (Hito 1) and the pitch engine (Hito 2). No OBS, no framework: each check prints and counts.
 
 #include "../../src/audio/presets.hpp"
 #include "../../src/audio/voice-engine.hpp"
 #include "../../src/ui/editor/telemetry-buffer.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <numbers>
@@ -73,6 +74,140 @@ double halfband_image_db(double fs, double f)
 	return db(goertzel(fs - f) / goertzel(f));
 }
 
+// Synthetic vowel: glottal pulses (with a little tilt) through three formant resonators.
+// f0 may glide linearly from f0 to f0_end over the signal.
+std::vector<float> synth_vowel(double fs, double f0, double f0_end, double seconds, double f1 = 700.0,
+			       double f2 = 1200.0, double f3 = 2600.0)
+{
+	const int n = int(fs * seconds);
+	std::vector<float> out(n);
+	struct Res {
+		double a1, a2, y1 = 0, y2 = 0;
+	};
+	auto make = [&](double f, double bw) {
+		const double r = std::exp(-std::numbers::pi * bw / fs);
+		return Res{2 * r * std::cos(2 * std::numbers::pi * f / fs), -r * r};
+	};
+	Res res[3] = {make(f1, 90), make(f2, 110), make(f3, 160)};
+	double phase = 0, tilt = 0;
+	for (int i = 0; i < n; ++i) {
+		const double f = f0 + (f0_end - f0) * i / n;
+		phase += f / fs;
+		double x = 0;
+		if (phase >= 1.0) {
+			phase -= 1.0;
+			x = 1.0;
+		}
+		tilt = x + 0.9 * tilt;
+		double s = 0;
+		for (Res &r : res) {
+			const double y = tilt + r.a1 * r.y1 + r.a2 * r.y2;
+			r.y2 = r.y1;
+			r.y1 = y;
+			s += y;
+		}
+		out[i] = float(s);
+	}
+	// Normalize to a -12 dBFS peak
+	float peak = 0;
+	for (float v : out)
+		peak = std::max(peak, std::fabs(v));
+	for (float &v : out)
+		v *= 0.25f / peak;
+	return out;
+}
+
+// Median F0 (Hz) that the YIN detector reports over a signal, skipping the first `skip` seconds.
+// voiced_share gets the fraction of estimates that were voiced.
+double median_f0(const std::vector<float> &x, double fs, double skip, double *voiced_share = nullptr)
+{
+	snp::PitchDetectorYin yin;
+	yin.prepare(fs, 70.0, 400.0);
+	std::vector<float> ring(8192, 0.0f);
+	std::vector<double> f0s;
+	int estimates = 0;
+	for (size_t i = 0; i < x.size(); ++i) {
+		ring[i & 8191] = x[i];
+		if (yin.push(x[i], ring.data(), 8191, (long long)i) && i > fs * skip) {
+			++estimates;
+			if (yin.voiced())
+				f0s.push_back(yin.f0_hz());
+		}
+	}
+	if (voiced_share)
+		*voiced_share = estimates ? double(f0s.size()) / estimates : 0.0;
+	if (f0s.empty())
+		return 0.0;
+	std::sort(f0s.begin(), f0s.end());
+	return f0s[f0s.size() / 2];
+}
+
+// Formant peak (Hz) of an LPC envelope inside [lo, hi]. The signal is decimated to 8 kHz first (box
+// average of 6 at 48 kHz), then order-10 LPC by autocorrelation + Levinson.
+double formant_peak(const std::vector<float> &x, double fs, size_t from, size_t len, double lo, double hi)
+{
+	const int dec = int(fs / 8000.0);
+	const double fd = fs / dec;
+	std::vector<double> d;
+	for (size_t i = from; i + dec <= from + len; i += size_t(dec)) {
+		double s = 0;
+		for (int k = 0; k < dec; ++k)
+			s += x[i + size_t(k)];
+		d.push_back(s / dec);
+	}
+	for (size_t i = d.size() - 1; i > 0; --i) // pre-emphasis
+		d[i] -= 0.9 * d[i - 1];
+	for (size_t i = 0; i < d.size(); ++i)
+		d[i] *= 0.54 - 0.46 * std::cos(2 * std::numbers::pi * double(i) / double(d.size() - 1));
+	constexpr int p = 10;
+	double r[p + 1] = {};
+	for (int k = 0; k <= p; ++k)
+		for (size_t i = size_t(k); i < d.size(); ++i)
+			r[k] += d[i] * d[i - size_t(k)];
+	double a[p + 1] = {1.0}, tmp[p + 1];
+	double err = r[0];
+	for (int i = 1; i <= p; ++i) {
+		double acc = r[i];
+		for (int j = 1; j < i; ++j)
+			acc += a[j] * r[i - j];
+		const double k = -acc / err;
+		std::copy(a, a + p + 1, tmp);
+		for (int j = 1; j < i; ++j)
+			a[j] = tmp[j] + k * tmp[i - j];
+		a[i] = k;
+		err *= 1 - k * k;
+	}
+	double best_f = lo, best = -1;
+	for (double f = lo; f <= hi; f += 2) {
+		const double w = 2 * std::numbers::pi * f / fd;
+		double re = 0, im = 0;
+		for (int k = 0; k <= p; ++k) {
+			re += a[k] * std::cos(w * k);
+			im -= a[k] * std::sin(w * k);
+		}
+		const double g = 1.0 / (re * re + im * im);
+		if (g > best) {
+			best = g;
+			best_f = f;
+		}
+	}
+	return best_f;
+}
+
+std::vector<float> run_shifter(const std::vector<float> &x, double fs, float ratio, int *latency = nullptr)
+{
+	snp::PsolaShifter sh;
+	sh.prepare(fs);
+	sh.set_ratio(ratio);
+	sh.reset();
+	std::vector<float> y(x.size());
+	for (size_t i = 0; i < x.size(); ++i)
+		y[i] = sh.process(x[i]);
+	if (latency)
+		*latency = sh.latency();
+	return y;
+}
+
 } // namespace
 
 int main()
@@ -133,7 +268,7 @@ int main()
 		      halfband_image_db(fs, 15000.0));
 	}
 
-	std::puts("-- Latency (spec: <= 2 ms)");
+	std::puts("-- Latency (spec: Natural Depth <= 2 ms, with pitch <= 30 ms at 48 kHz)");
 	for (double rate : {44100.0, 48000.0}) {
 		snp::VoiceEngine e;
 		snp::VoiceParams p = snp::preset_params(snp::Preset::Natural);
@@ -143,7 +278,7 @@ int main()
 		// Impulse below the limiter ceiling: the output peak is where the engine says
 		int at = -1;
 		float best = 0;
-		for (int i = 0; i < 1000; ++i) {
+		for (int i = 0; i < 3000; ++i) {
 			const float y = std::fabs(e.process(i == 0 ? 0.5f : 0.0f));
 			if (y > best) {
 				best = y;
@@ -153,8 +288,11 @@ int main()
 		char label[96];
 		std::snprintf(label, sizeof label, "%.1f kHz: measured impulse delay = reported", rate / 1000);
 		check(at == e.latency_samples(), label, at);
-		std::snprintf(label, sizeof label, "%.1f kHz: latency <= 2 ms", rate / 1000);
-		check(e.latency_ms() <= 2.0, label, e.latency_ms());
+		const double depth_ms = 1000.0 * (e.latency_samples() - e.pitch_latency()) / rate;
+		std::snprintf(label, sizeof label, "%.1f kHz: Natural Depth part <= 2 ms", rate / 1000);
+		check(depth_ms <= 2.0, label, depth_ms);
+		std::snprintf(label, sizeof label, "%.1f kHz: total with pitch (F0 min 70 Hz) <= 30 ms", rate / 1000);
+		check(e.latency_ms() <= 30.0, label, e.latency_ms());
 	}
 
 	std::puts("-- Limiter");
@@ -246,6 +384,123 @@ int main()
 		      db(peak));
 	}
 
+	std::puts("-- Pitch detector (YIN)");
+	for (double rate : {44100.0, 48000.0}) {
+		for (double f : {80.0, 120.0, 200.0, 300.0}) {
+			std::vector<float> s(static_cast<size_t>(rate));
+			for (size_t i = 0; i < s.size(); ++i)
+				s[i] = 0.3f * float(std::sin(2 * std::numbers::pi * f * double(i) / rate));
+			const double got = median_f0(s, rate, 0.1);
+			char label[96];
+			std::snprintf(label, sizeof label, "%.1f kHz: sine %.0f Hz within 0.3 %%", rate / 1000, f);
+			check(std::fabs(got / f - 1.0) < 0.003, label, got);
+		}
+	}
+	for (double f : {90.0, 130.0, 200.0}) {
+		const auto v = synth_vowel(fs, f, f, 1.0);
+		const double got = median_f0(v, fs, 0.1);
+		char label[96];
+		std::snprintf(label, sizeof label, "Synthetic vowel %.0f Hz within 0.5 %%", f);
+		check(std::fabs(got / f - 1.0) < 0.005, label, got);
+	}
+	{
+		std::mt19937 rng(3);
+		std::normal_distribution<float> nd(0.0f, 0.1f);
+		std::vector<float> noise(static_cast<size_t>(fs));
+		for (float &v : noise)
+			v = nd(rng);
+		double share = 1.0;
+		median_f0(noise, fs, 0.1, &share);
+		check(share < 0.05, "White noise is unvoiced (voiced share)", share);
+		std::vector<float> silence(static_cast<size_t>(fs), 0.0f);
+		median_f0(silence, fs, 0.1, &share);
+		check(share == 0.0, "Silence is unvoiced", share);
+	}
+
+	std::puts("-- TD-PSOLA");
+	{
+		const double f0 = 110.0; // dense harmonics, so LPC sees the formants and not one harmonic
+		const auto v = synth_vowel(fs, f0, f0, 2.0);
+		for (float st : {-1.0f, -2.5f, -4.0f}) {
+			const float ratio = std::exp2(st / 12.0f);
+			const auto y = run_shifter(v, fs, ratio);
+			const double got = median_f0(y, fs, 0.3);
+			char label[96];
+			std::snprintf(label, sizeof label, "%.1f st: output F0 within 1 %% of %.1f Hz", st, f0 * ratio);
+			check(std::fabs(got / (f0 * ratio) - 1.0) < 0.01, label, got);
+
+			// Formants stay put (plain resampling would move them by the ratio)
+			const double f1_in = formant_peak(v, fs, size_t(fs * 0.5), size_t(fs), 450, 1000);
+			const double f1_out = formant_peak(y, fs, size_t(fs * 0.5), size_t(fs), 450, 1000);
+			const double f2_in = formant_peak(v, fs, size_t(fs * 0.5), size_t(fs), 1000, 1600);
+			const double f2_out = formant_peak(y, fs, size_t(fs * 0.5), size_t(fs), 1000, 1600);
+			std::snprintf(label, sizeof label, "%.1f st: F1 %.0f -> %.0f Hz, within 4 %% (resampling %.2f)",
+				      st, f1_in, f1_out, ratio);
+			check(std::fabs(f1_out / f1_in - 1) < 0.04, label, f1_out / f1_in);
+			std::snprintf(label, sizeof label, "%.1f st: F2 %.0f -> %.0f Hz, within 4 %%", st, f2_in,
+				      f2_out);
+			check(std::fabs(f2_out / f2_in - 1) < 0.04, label, f2_out / f2_in);
+
+			// Loudness stays close (fewer pulses per second at a lower pitch)
+			double e_in = 0, e_out = 0;
+			for (size_t i = size_t(fs * 0.5); i < size_t(fs * 1.5); ++i) {
+				e_in += double(v[i]) * v[i];
+				e_out += double(y[i]) * y[i];
+			}
+			std::snprintf(label, sizeof label, "%.1f st: level within 2 dB", st);
+			check(std::fabs(10 * std::log10(e_out / e_in)) < 2.0, label, 10 * std::log10(e_out / e_in));
+		}
+
+		// Gliding voice 100 -> 180 Hz at -2 st follows the glide
+		const auto glide = synth_vowel(fs, 100.0, 180.0, 2.0);
+		const auto yg = run_shifter(glide, fs, std::exp2(-2.0f / 12.0f));
+		const double mid_in =
+			median_f0(std::vector<float>(glide.begin() + 40000, glide.begin() + 56000), fs, 0.0);
+		const double mid_out = median_f0(std::vector<float>(yg.begin() + 40000, yg.begin() + 56000), fs, 0.0);
+		check(std::fabs(mid_out / mid_in - std::exp2(-2.0 / 12.0)) < 0.02, "Glide 100->180 Hz: -2 st tracked",
+		      mid_out / mid_in);
+
+		// Low voice gliding down 130 -> 85 Hz (the slow side of the tracker) at -2 st
+		const auto down = synth_vowel(fs, 130.0, 85.0, 2.0);
+		const auto yd = run_shifter(down, fs, std::exp2(-2.0f / 12.0f));
+		const double din = median_f0(std::vector<float>(down.begin() + 40000, down.begin() + 56000), fs, 0.0);
+		const double dout = median_f0(std::vector<float>(yd.begin() + 40000, yd.begin() + 56000), fs, 0.0);
+		check(std::fabs(12 * std::log2(dout / din) + 2.0) < 0.15, "Glide 130->85 Hz: -2 st within 0.15 st",
+		      12 * std::log2(dout / din));
+		const auto steady90 = synth_vowel(fs, 90.0, 90.0, 2.0);
+		const auto y90 = run_shifter(steady90, fs, std::exp2(-4.0f / 12.0f));
+		check(std::fabs(12 * std::log2(median_f0(y90, fs, 0.3) / 90.0) + 4.0) < 0.05,
+		      "Steady 90 Hz at -4 st within 0.05 st", 12 * std::log2(median_f0(y90, fs, 0.3) / 90.0));
+
+		// Unvoiced input passes untouched, with the same latency
+		std::mt19937 rng(5);
+		std::normal_distribution<float> nd(0.0f, 0.1f);
+		std::vector<float> noise(static_cast<size_t>(fs));
+		for (float &x : noise)
+			x = nd(rng);
+		int lat = 0;
+		const auto yn = run_shifter(noise, fs, std::exp2(-4.0f / 12.0f), &lat);
+		double err = 0, ref = 0;
+		for (size_t i = size_t(fs * 0.2); i < noise.size(); ++i) {
+			const double d = yn[i] - noise[i - size_t(lat)];
+			err += d * d;
+			ref += double(noise[i - size_t(lat)]) * noise[i - size_t(lat)];
+		}
+		check(10 * std::log10(err / ref + 1e-30) < -40.0,
+		      "Noise: output = input delayed by the latency (err dB)", 10 * std::log10(err / ref + 1e-30));
+
+		// Ratio 1: a voiced signal comes out as the dry, delayed one
+		const auto y1 = run_shifter(v, fs, 1.0f, &lat);
+		err = ref = 0;
+		for (size_t i = size_t(fs * 0.2); i < v.size(); ++i) {
+			const double d = y1[i] - v[i - size_t(lat)];
+			err += d * d;
+			ref += double(v[i - size_t(lat)]) * v[i - size_t(lat)];
+		}
+		check(10 * std::log10(err / ref + 1e-30) < -60.0, "Ratio 1: transparent (err dB)",
+		      10 * std::log10(err / ref + 1e-30));
+	}
+
 	std::puts("-- Editor: EQ curve = the engine's filters");
 	{
 		snp::VoiceParams p = snp::preset_params(snp::Preset::Cinematic);
@@ -262,7 +517,7 @@ int main()
 
 		// The engine itself, fed a 1 kHz sine with dynamics/saturation off, matches the curve
 		snp::VoiceParams q = snp::preset_params(snp::Preset::Cinematic);
-		q.bypass_saturation = q.bypass_compressor = q.bypass_limiter = true;
+		q.bypass_pitch = q.bypass_saturation = q.bypass_compressor = q.bypass_limiter = true;
 		snp::VoiceEngine e;
 		e.set_params(q);
 		e.prepare(fs);

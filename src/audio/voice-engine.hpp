@@ -2,6 +2,7 @@
 
 #include "biquad.hpp"
 #include "dynamics.hpp"
+#include "psola-shifter.hpp"
 #include "saturator.hpp"
 #include "smoothed-param.hpp"
 
@@ -21,6 +22,7 @@ struct VoiceParams {
 	float presence_hz = 3500.0f;
 	float comp_threshold_db = -22.0f;
 	float ceiling_db = -1.0f;
+	bool bypass_pitch = false;
 	bool bypass_hpf = false;
 	bool bypass_eq = false;
 	bool bypass_saturation = false;
@@ -30,11 +32,11 @@ struct VoiceParams {
 
 // What the macros turn into (pure functions, shared by the plugin and the tests)
 float depth_to_shelf_db(float depth);
-float depth_to_pitch_st(float depth); // Hito 2; Natural Depth does not use it yet
+float depth_to_pitch_st(float depth);
 float presence_to_bell_db(float presence);
 float naturalness_to_ratio(float naturalness);
 
-// Natural Depth chain (Hito 1): mono in, mono out, constant latency.
+// TD-PSOLA pitch (Hito 2) followed by the Natural Depth chain (Hito 1): mono in, mono out, constant latency.
 // prepare() is the only place that may be slow; process() never allocates, locks or does I/O.
 class VoiceEngine {
 public:
@@ -55,6 +57,15 @@ public:
 	// Delay of the half-band pair, measured once in prepare() with an impulse
 	int halfband_delay() const { return halfband_delay_; }
 
+	// Pitch stage alone, in samples
+	int pitch_latency() const { return psola_.latency(); }
+
+	// Detected F0 in Hz, 0 when unvoiced (audio thread)
+	float f0_hz() const { return psola_.detector().f0_hz(); }
+
+	// How much of the output is the shifted signal right now, 0..1 (0 = dry: unvoiced or no shift)
+	float pitch_wet() const { return psola_.wet(); }
+
 	// Compressor gain reduction right now, in dB (audio thread)
 	float gain_reduction_db() const { return compressor_.reduction_db(); }
 
@@ -64,6 +75,7 @@ public:
 
 private:
 	void refresh_coefs();
+	float target_ratio() const;
 
 	// Parameters crossing threads: plain atomics, read once per sub-block
 	std::atomic<float> a_depth_{0.35f}, a_naturalness_{0.9f}, a_warmth_{0.15f}, a_presence_{0.5f};
@@ -80,6 +92,7 @@ private:
 	// Crossfades for the per-stage bypasses (1 = stage on)
 	SmoothedParam on_hpf_, on_eq_, on_sat_, on_comp_, on_lim_;
 
+	PsolaShifter psola_;
 	Biquad hpf_, shelf_, bell_;
 	Saturator saturator_;
 	Compressor compressor_;

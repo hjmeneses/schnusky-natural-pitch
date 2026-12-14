@@ -42,6 +42,7 @@ VoiceParams read_params(obs_data_t *s)
 	p.presence_hz = float(obs_data_get_int(s, key::presence_hz));
 	p.comp_threshold_db = float(obs_data_get_double(s, key::threshold));
 	p.ceiling_db = float(obs_data_get_double(s, key::ceiling));
+	p.bypass_pitch = obs_data_get_bool(s, key::bypass_pitch);
 	p.bypass_hpf = obs_data_get_bool(s, key::bypass_hpf);
 	p.bypass_eq = obs_data_get_bool(s, key::bypass_eq);
 	p.bypass_saturation = obs_data_get_bool(s, key::bypass_saturation);
@@ -74,8 +75,8 @@ void write_default_values(obs_data_t *s)
 		obs_data_set_int(s, k, obs_data_get_default_int(d, k));
 	for (const char *k : {key::threshold, key::ceiling})
 		obs_data_set_double(s, k, obs_data_get_default_double(d, k));
-	for (const char *k :
-	     {key::bypass_hpf, key::bypass_eq, key::bypass_saturation, key::bypass_compressor, key::bypass_limiter})
+	for (const char *k : {key::bypass_pitch, key::bypass_hpf, key::bypass_eq, key::bypass_saturation,
+			      key::bypass_compressor, key::bypass_limiter})
 		obs_data_set_bool(s, k, false);
 	obs_data_release(d);
 }

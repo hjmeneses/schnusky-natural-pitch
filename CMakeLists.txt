@@ -56,7 +56,11 @@ target_sources(
     src/audio/biquad.hpp
     src/audio/dynamics.cpp
     src/audio/dynamics.hpp
+    src/audio/pitch-detector-yin.cpp
+    src/audio/pitch-detector-yin.hpp
     src/audio/presets.hpp
+    src/audio/psola-shifter.cpp
+    src/audio/psola-shifter.hpp
     src/audio/saturator.cpp
     src/audio/saturator.hpp
     src/audio/smoothed-param.hpp

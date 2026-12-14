@@ -16,6 +16,13 @@ public:
 		set((1.0 + cw) / 2.0, -(1.0 + cw), (1.0 + cw) / 2.0, 1.0 + alpha, -2.0 * cw, 1.0 - alpha);
 	}
 
+	void set_lowpass(double fs, double f0, double q)
+	{
+		const double w0 = 2.0 * std::numbers::pi * f0 / fs;
+		const double cw = std::cos(w0), alpha = std::sin(w0) / (2.0 * q);
+		set((1.0 - cw) / 2.0, 1.0 - cw, (1.0 - cw) / 2.0, 1.0 + alpha, -2.0 * cw, 1.0 - alpha);
+	}
+
 	void set_low_shelf(double fs, double f0, double gain_db, double slope = 1.0)
 	{
 		const double a = std::pow(10.0, gain_db / 40.0);

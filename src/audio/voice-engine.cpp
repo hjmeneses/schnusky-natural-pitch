@@ -16,6 +16,7 @@ enum Bypass : unsigned {
 	kBypassSat = 1u << 2,
 	kBypassComp = 1u << 3,
 	kBypassLim = 1u << 4,
+	kBypassPitch = 1u << 5,
 };
 
 float lerp_table(const float *xs, const float *ys, int n, float x)
@@ -91,6 +92,7 @@ void VoiceEngine::prepare(double sample_rate)
 	for (SmoothedParam *p : {&on_hpf_, &on_eq_, &on_sat_, &on_comp_, &on_lim_})
 		p->prepare(sample_rate, 10.0);
 
+	psola_.prepare(sample_rate);
 	saturator_.prepare();
 	compressor_.prepare(sample_rate);
 	limiter_.prepare(sample_rate, kLimiterLookaheadMs);
@@ -113,6 +115,8 @@ void VoiceEngine::prepare(double sample_rate)
 
 void VoiceEngine::reset()
 {
+	psola_.set_ratio(target_ratio());
+	psola_.reset();
 	hpf_.reset();
 	shelf_.reset();
 	bell_.reset();
@@ -161,12 +165,20 @@ void VoiceEngine::set_params(const VoiceParams &p)
 	b |= p.bypass_saturation ? kBypassSat : 0u;
 	b |= p.bypass_compressor ? kBypassComp : 0u;
 	b |= p.bypass_limiter ? kBypassLim : 0u;
+	b |= p.bypass_pitch ? kBypassPitch : 0u;
 	a_bypass_.store(b);
 }
 
 int VoiceEngine::latency_samples() const
 {
-	return halfband_delay_ + limiter_.latency();
+	return psola_.latency() + halfband_delay_ + limiter_.latency();
+}
+
+float VoiceEngine::target_ratio() const
+{
+	if (a_bypass_.load(std::memory_order_relaxed) & kBypassPitch)
+		return 1.0f;
+	return std::exp2(depth_to_pitch_st(a_depth_.load(std::memory_order_relaxed)) / 12.0f);
 }
 
 void VoiceEngine::refresh_coefs()
@@ -190,6 +202,7 @@ void VoiceEngine::refresh_coefs()
 	on_sat_.set_target(on(b, kBypassSat));
 	on_comp_.set_target(on(b, kBypassComp));
 	on_lim_.set_target(on(b, kBypassLim));
+	psola_.set_ratio(target_ratio());
 
 	// EQ coefficients follow the smoothed values (they are advanced per sample in process)
 	set_shelf(shelf_, sample_rate_, shelf_hz_.value(), shelf_db_.value());
@@ -232,7 +245,7 @@ float VoiceEngine::process(float in)
 	const float k_hpf = on_hpf_.next(), k_eq = on_eq_.next(), k_sat = on_sat_.next();
 	const float k_comp = on_comp_.next(), k_lim = on_lim_.next();
 
-	float x = in;
+	float x = psola_.process(in);
 
 	const float hp = hpf_.process(x);
 	x += k_hpf * (hp - x);

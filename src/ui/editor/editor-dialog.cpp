@@ -180,7 +180,7 @@ EditorDialog::EditorDialog(obs_source_t *filter, std::shared_ptr<TelemetryBuffer
 	outer->addWidget(card);
 	outer->addWidget(build_footer());
 
-	// Latency depends only on the sample rate in milestone 1: the same engine, prepared once
+	// Latency depends only on the sample rate (and the fixed 70 Hz F0 floor): the same engine, prepared once
 	VoiceEngine probe;
 	probe.prepare(sample_rate_);
 	latency_value_->setText(QStringLiteral("%1 ms").arg(probe.latency_ms(), 0, 'f', 2));
@@ -201,9 +201,27 @@ EditorDialog::~EditorDialog()
 	obs_weak_source_release(weak_);
 }
 
+void EditorDialog::fit_height()
+{
+	// The size hint is only right once the style sheet is applied (first show). After the advanced body is
+	// shown or hidden, the card's own hint changes but the outer layout keeps the cached one until the card
+	// asks for a new geometry.
+	if (auto *card = findChild<QWidget *>(QStringLiteral("card"), Qt::FindDirectChildrenOnly)) {
+		card->layout()->invalidate();
+		card->updateGeometry();
+	}
+	layout()->invalidate();
+	layout()->activate();
+	resize(width(), sizeHint().height());
+}
+
 void EditorDialog::showEvent(QShowEvent *e)
 {
 	QDialog::showEvent(e);
+	if (!fitted_) {
+		fitted_ = true;
+		QTimer::singleShot(0, this, [this] { fit_height(); });
+	}
 	telemetry_->set_listening(true);
 	timer_->start();
 }
@@ -399,11 +417,13 @@ QWidget *EditorDialog::build_advanced()
 		g->addWidget(l, r, 0);
 		g->addWidget(value, r, 1);
 	};
-	// Only values that exist in milestone 1: pitch, formants and F0 appear with their milestones
-	add_row(0, "Editor.Protection", protection_value_);
-	add_row(1, "Editor.Latency", latency_value_);
-	add_row(2, "Editor.GainReduction", gr_value_);
-	add_row(3, "Ceiling", ceiling_value_);
+	// Only values that exist up to milestone 2: formants appear with milestone 4
+	add_row(0, "Editor.Pitch", pitch_value_);
+	add_row(1, "Editor.F0", f0_value_);
+	add_row(2, "Editor.Protection", protection_value_);
+	add_row(3, "Editor.Latency", latency_value_);
+	add_row(4, "Editor.GainReduction", gr_value_);
+	add_row(5, "Ceiling", ceiling_value_);
 	body->addWidget(table, 0);
 
 	graph_ = new ResponseGraph(adv_body_);
@@ -414,7 +434,7 @@ QWidget *EditorDialog::build_advanced()
 	connect(toggle, &QToolButton::toggled, this, [this, toggle](bool open) {
 		toggle->setArrowType(open ? Qt::UpArrow : Qt::DownArrow);
 		adv_body_->setVisible(open);
-		QTimer::singleShot(0, this, [this] { resize(width(), sizeHint().height()); });
+		QTimer::singleShot(0, this, [this] { fit_height(); });
 	});
 	return box;
 }
@@ -501,6 +521,9 @@ void EditorDialog::sync_from_settings()
 	shown_ = p;
 
 	protection_value_->setText(QStringLiteral("%1 %").arg(obs_data_get_int(s, key::naturalness)));
+	pitch_value_->setText(p.bypass_pitch
+				      ? tr_("Editor.Off")
+				      : QStringLiteral("%1 st").arg(double(depth_to_pitch_st(p.depth)), 0, 'f', 1));
 	ceiling_value_->setText(QStringLiteral("%1 dBFS").arg(obs_data_get_double(s, key::ceiling), 0, 'f', 1));
 
 	obs_data_release(s);
@@ -517,9 +540,18 @@ void EditorDialog::on_tick()
 	obs_source_release(src);
 
 	TelemetryRecord r;
-	while (telemetry_->pop(r))
+	while (telemetry_->pop(r)) {
 		meter_->push(r);
+		if (r.f0_hz > 0.0f) {
+			f0_shown_ = r.f0_hz;
+			f0_hold_ = 15; // keep the last voiced value ~0.5 s through short gaps
+		}
+	}
 	meter_->tick();
+	if (f0_hold_ > 0)
+		--f0_hold_;
+	f0_value_->setText(f0_hold_ > 0 ? QStringLiteral("%1 Hz").arg(double(f0_shown_), 0, 'f', 0)
+					: QStringLiteral("\u2014"));
 	gr_value_->setText(QStringLiteral("%1 dB").arg(double(meter_->gain_reduction_db()), 0, 'f', 1));
 
 	// Pick up changes made in OBS's own properties panel (4 times a second is plenty)

@@ -20,6 +20,7 @@ inline constexpr const char *shelf_hz = "shelf_hz";
 inline constexpr const char *presence_hz = "presence_hz";
 inline constexpr const char *threshold = "comp_threshold";
 inline constexpr const char *ceiling = "ceiling";
+inline constexpr const char *bypass_pitch = "bypass_pitch";
 inline constexpr const char *bypass_hpf = "bypass_hpf";
 inline constexpr const char *bypass_eq = "bypass_eq";
 inline constexpr const char *bypass_saturation = "bypass_saturation";

@@ -51,6 +51,7 @@ private:
 	// Applies a change to a copy of the settings and hands it to obs_source_update.
 	// refresh_properties also asks OBS to rebuild its properties panel (not while dragging).
 	void write(const std::function<void(obs_data_t *)> &change, bool refresh_properties);
+	void fit_height();
 	void sync_from_settings();
 	void on_tick();
 
@@ -60,6 +61,7 @@ private:
 	int tick_ = 0;
 	bool dragging_ = false;
 	bool graph_primed_ = false;
+	bool fitted_ = false;
 
 	QTimer *timer_ = nullptr;
 	LevelMeter *meter_ = nullptr;
@@ -72,6 +74,10 @@ private:
 	QLabel *protection_value_ = nullptr;
 	QLabel *latency_value_ = nullptr;
 	QLabel *gr_value_ = nullptr;
+	QLabel *pitch_value_ = nullptr;
+	QLabel *f0_value_ = nullptr;
+	float f0_shown_ = 0.0f;
+	int f0_hold_ = 0;
 	QLabel *ceiling_value_ = nullptr;
 	VoiceParams shown_;
 };

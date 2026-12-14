@@ -99,6 +99,14 @@ Entrada → Downmix mono → Ring buffer de análisis
 - **Segmentos no sonoros**: pasan sin transformación, con la misma latencia que la ruta procesada.
 - **Compensación de latencia fija**: ruta seca y ruta procesada siempre alineadas para permitir crossfades.
 
+**Implementación (2026-12-13):**
+
+- Latencia del pitch: 1.25 periodos del F0 mínimo + 16 muestras (un periodo porque el grano empieza medio grano antes de su centro, más un cuarto para buscar el pico de la marca). Con 70 Hz: 873 muestras a 48 kHz; total del filtro 926 muestras = **19.3 ms** (también a 44.1 kHz).
+- YIN sobre una copia diezmada a ~12 kHz (filtro Butterworth de 4.º orden a 1.2 kHz), refinado a frecuencia completa con interpolación parabólica; una estimación cada ~5 ms. Sonoridad con histéresis (d′ < 0.20 entra, > 0.35 sale) y compuerta a −55 dBFS. Seguimiento de octava: un salto a ~2× o ~½ del periodo anterior se descarta si el mínimo cercano al periodo anterior es casi igual de bueno.
+- Marcas en el pico de polaridad fija (la que domina al iniciar cada tramo sonoro) para que no alternen entre el pico positivo y el negativo. El periodo de cada marca se recalcula centrado en ella (marca siguiente − marca anterior, entre dos): el periodo de YIN llega ~14 ms tarde en voces que suben o bajan.
+- Al empezar un tramo sonoro, las marcas de la rejilla sorda que todavía no usó ningún grano se rehacen como sonoras; si no, cada vocal empezaría sin desplazar.
+- Medido con `offline-render` (cuadros estables): voz TTS femenina de ~211 Hz −0.97 / −2.45 / −3.96 st para *Depth* 35 / 70 / 100 %; voz TTS masculina de ~90 Hz −0.80 / −2.28 / −3.78 st (su entonación baja casi todo el tiempo y el seguimiento va ~0.1 st atrás en glissandos rápidos). Los formantes F1 y F2 se mueven menos de 4 % en voces sintéticas.
+
 **Criterio de salida:**
 
 - Latencia ≤ 30 ms a 48 kHz con F0 mínimo de 70 Hz.

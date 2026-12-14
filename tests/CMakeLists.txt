@@ -10,7 +10,15 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 set(DSP_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../src/audio")
 
-add_library(snp-dsp STATIC "${DSP_DIR}/dynamics.cpp" "${DSP_DIR}/saturator.cpp" "${DSP_DIR}/voice-engine.cpp")
+add_library(
+  snp-dsp
+  STATIC
+  "${DSP_DIR}/dynamics.cpp"
+  "${DSP_DIR}/pitch-detector-yin.cpp"
+  "${DSP_DIR}/psola-shifter.cpp"
+  "${DSP_DIR}/saturator.cpp"
+  "${DSP_DIR}/voice-engine.cpp"
+)
 target_include_directories(snp-dsp PUBLIC "${DSP_DIR}")
 if(MSVC)
   target_compile_options(snp-dsp PUBLIC /W4)
