@@ -637,6 +637,82 @@ int main()
 		      10 * std::log10(err / ref + 1e-30));
 	}
 
+	std::puts("-- Creative mode (Hito 4): Signalsmith Stretch to -12 st");
+	{
+		const double rate = 48000.0;
+		snp::VoiceEngine probe;
+		probe.prepare(rate);
+		const double lat = probe.latency_ms(true);
+		check(lat > 60.0 && lat < 140.0, "Creative latency reported, 60-140 ms", lat);
+		check(probe.latency_ms(false) < 25.0, "Natural (PSOLA) latency unchanged, < 25 ms",
+		      probe.latency_ms(false));
+
+		const double f0 = 180.0; // -12 st lands at 90 Hz, inside the test detector's range
+		const auto v = synth_vowel(rate, f0, f0, 2.5);
+		for (float depth : {0.70f, 1.0f}) {
+			snp::VoiceParams p;
+			p.creative = true;
+			p.depth = depth;
+			p.resonance = 0.0f;
+			const auto y = run_engine(v, rate, p);
+			const double want = snp::pitch_st(p);
+			const double got = 12.0 * std::log2(median_f0(y, rate, 0.6) / f0);
+			char label[96];
+			std::snprintf(label, sizeof label, "Depth %.0f %%: %.1f st within 0.15 st", depth * 100, want);
+			check(std::fabs(got - want) < 0.15, label, got);
+		}
+
+		// Formants at -12 st: kept near the input's (the library estimates the envelope from the harmonics, so
+		// a 180 Hz voice gives it a coarse one), and Resonance moves them by its factor relative to that
+		const size_t from = size_t(rate * 0.8), len = size_t(rate);
+		double f1_res[2] = {}, f2_res[2] = {};
+		for (int r = 0; r < 2; ++r) {
+			snp::VoiceParams p;
+			p.creative = true;
+			p.depth = 1.0f;
+			p.resonance = float(r);
+			p.bypass_eq = p.bypass_saturation = true; // the envelope alone
+			const auto y = run_engine(v, rate, p);
+			f1_res[r] = formant_peak(y, rate, from, len, 450, 900);
+			f2_res[r] = formant_peak(y, rate, from, len, 900, 1500);
+		}
+		char flabel[128];
+		std::snprintf(flabel, sizeof flabel, "-12 st: F1 %.0f Hz, F2 %.0f Hz (vowel 700 / 1200, within 12 %%)",
+			      f1_res[0], f2_res[0]);
+		check(std::fabs(f1_res[0] / 700 - 1) < 0.12 && std::fabs(f2_res[0] / 1200 - 1) < 0.12, flabel,
+		      f2_res[0] / 1200);
+		const double k1 = f1_res[1] / f1_res[0], k2 = f2_res[1] / f2_res[0];
+		std::snprintf(flabel, sizeof flabel, "-12 st, Resonance 100 %%: F1 x%.3f, F2 x%.3f (want x0.85, 6 %%)",
+			      k1, k2);
+		check(std::fabs(k1 / 0.85 - 1) < 0.06 && std::fabs(k2 / 0.85 - 1) < 0.06, flabel, k1);
+
+		// Switching engines live: a short fade, no clicks, no NaN
+		std::vector<float> tone(size_t(rate * 2.0));
+		for (size_t i = 0; i < tone.size(); ++i)
+			tone[i] = float(0.25 * std::sin(2 * std::numbers::pi * 200.0 * double(i) / rate));
+		snp::VoiceEngine e;
+		snp::VoiceParams p;
+		e.set_params(p);
+		e.prepare(rate);
+		double worst = 0;
+		bool finite = true;
+		float prev = 0;
+		for (size_t i = 0; i < tone.size(); ++i) {
+			if (i % size_t(rate * 0.25) == 0) {
+				p.creative = !p.creative;
+				e.set_params(p);
+			}
+			const float y = e.process(tone[i]);
+			finite &= std::isfinite(y);
+			if (i > size_t(rate * 0.2))
+				worst = std::max(worst, double(std::fabs(y - prev)));
+			prev = y;
+		}
+		check(finite, "Switching engines 8 times: always finite", finite ? 1 : 0);
+		// A 0.25 sine at 200 Hz moves at most 0.0065 per sample; the fades keep the switches near that
+		check(worst < 0.03, "Switching engines: largest sample step (no clicks)", worst);
+	}
+
 	std::puts("-- Editor: EQ curve = the engine's filters");
 	{
 		snp::VoiceParams p = snp::preset_params(snp::Preset::Cinematic);

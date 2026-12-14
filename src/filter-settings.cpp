@@ -3,6 +3,7 @@
 #include "audio/presets.hpp"
 
 #include <cmath>
+#include <cstring>
 
 namespace snp {
 
@@ -46,6 +47,7 @@ VoiceParams read_params(obs_data_t *s)
 	p.ceiling_db = float(obs_data_get_double(s, key::ceiling));
 	p.breath_reduction_db = float(obs_data_get_int(s, key::breath_reduction));
 	p.silence_gate_db = float(obs_data_get_int(s, key::silence_gate));
+	p.creative = std::strcmp(obs_data_get_string(s, key::pitch_engine), "creative") == 0;
 	p.bypass_awareness = obs_data_get_bool(s, key::bypass_awareness);
 	p.bypass_pitch = obs_data_get_bool(s, key::bypass_pitch);
 	p.bypass_hpf = obs_data_get_bool(s, key::bypass_hpf);
@@ -71,6 +73,7 @@ void set_defaults(obs_data_t *s)
 	obs_data_set_default_double(s, key::ceiling, -1.0);
 	obs_data_set_default_int(s, key::breath_reduction, 0);
 	obs_data_set_default_int(s, key::silence_gate, 0);
+	obs_data_set_default_string(s, key::pitch_engine, "psola");
 }
 
 void write_default_values(obs_data_t *s)
@@ -78,6 +81,7 @@ void write_default_values(obs_data_t *s)
 	obs_data_t *d = obs_data_create();
 	set_defaults(d);
 	obs_data_set_string(s, key::preset, obs_data_get_default_string(d, key::preset));
+	obs_data_set_string(s, key::pitch_engine, obs_data_get_default_string(d, key::pitch_engine));
 	for (const char *k : {key::depth, key::resonance, key::naturalness, key::warmth, key::presence, key::shelf_hz,
 			      key::presence_hz, key::breath_reduction, key::silence_gate})
 		obs_data_set_int(s, k, obs_data_get_default_int(d, k));

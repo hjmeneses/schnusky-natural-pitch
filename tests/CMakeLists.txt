@@ -18,9 +18,17 @@ add_library(
   "${DSP_DIR}/psola-shifter.cpp"
   "${DSP_DIR}/voicing-detector.cpp"
   "${DSP_DIR}/saturator.cpp"
+  "${DSP_DIR}/stretch-shifter.cpp"
   "${DSP_DIR}/voice-engine.cpp"
 )
 target_include_directories(snp-dsp PUBLIC "${DSP_DIR}")
+target_include_directories(
+  snp-dsp
+  SYSTEM
+  PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/../third-party/signalsmith-stretch/include"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../third-party/signalsmith-linear/include"
+)
 if(MSVC)
   target_compile_options(snp-dsp PUBLIC /W4)
 else()

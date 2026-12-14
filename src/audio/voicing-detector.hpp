@@ -35,6 +35,8 @@ public:
 
 	// Shortest delay at() can answer exactly
 	int min_delay() const { return 2 * hop_; }
+	// Longest delay at() still remembers
+	int max_delay() const { return (kHistory - 2) * hop_; }
 
 	// Smoothed speech level, dBFS (for tests and the editor)
 	float speech_db() const { return speech_db_; }

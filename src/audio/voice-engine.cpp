@@ -26,6 +26,8 @@ constexpr double kAwareAnticipationMs = 3.0;
 constexpr double kAwareFadeMs = 3.0;
 // The pitch crossfade (8 ms in PsolaShifter) is slower, so the veto starts earlier
 constexpr double kPitchAnticipationMs = 8.0;
+// Changing the pitch engine mutes for this long on each side of the swap
+constexpr double kSwitchFadeMs = 10.0;
 
 float lerp_table(const float *xs, const float *ys, int n, float x)
 {
@@ -82,6 +84,13 @@ float depth_to_pitch_st(float depth)
 float resonance_to_formant(float resonance)
 {
 	return 1.0f - 0.15f * std::clamp(resonance, 0.0f, 1.0f);
+}
+
+float pitch_st(const VoiceParams &p)
+{
+	if (p.bypass_pitch)
+		return 0.0f;
+	return depth_to_pitch_st(p.depth) * (p.creative ? 3.0f : 1.0f);
 }
 
 // 0 % -> -3 dB, 50 % -> +1 dB, 100 % -> +5 dB around 3.5 kHz
@@ -143,6 +152,10 @@ void VoiceEngine::prepare(double sample_rate)
 	};
 	aware_delay_ = std::max(voicing_.min_delay(), psola_.latency() - ms(kAwareAnticipationMs));
 	pitch_delay_ = std::max(voicing_.min_delay(), psola_.latency() - ms(kPitchAnticipationMs));
+	stretch_.prepare(sample_rate);
+	stretch_aware_delay_ =
+		std::clamp(stretch_.latency() - ms(kAwareAnticipationMs), voicing_.min_delay(), voicing_.max_delay());
+	switch_len_ = std::max(1, ms(kSwitchFadeMs));
 	saturator_.prepare();
 	compressor_.prepare(sample_rate);
 	limiter_.prepare(sample_rate, kLimiterLookaheadMs);
@@ -165,9 +178,12 @@ void VoiceEngine::prepare(double sample_rate)
 
 void VoiceEngine::reset()
 {
-	psola_.set_ratio(target_ratio());
-	psola_.set_formant(target_formant());
+	creative_ = a_creative_.load();
+	switching_ = false;
+	switch_pos_ = 0;
+	apply_pitch_targets();
 	psola_.reset();
+	stretch_.reset();
 	voicing_.reset();
 	sound_ = Sound::Silence;
 	for (SmoothedParam *p : {&aw_body_, &aw_presence_, &aw_warmth_, &aw_key_, &aw_gain_})
@@ -226,11 +242,23 @@ void VoiceEngine::set_params(const VoiceParams &p)
 	b |= p.bypass_pitch ? kBypassPitch : 0u;
 	b |= p.bypass_awareness ? kBypassAware : 0u;
 	a_bypass_.store(b);
+	a_creative_.store(p.creative);
+}
+
+int VoiceEngine::pitch_latency() const
+{
+	return a_creative_.load(std::memory_order_relaxed) ? stretch_.latency() : psola_.latency();
+}
+
+double VoiceEngine::latency_ms(bool creative) const
+{
+	const int pitch = creative ? stretch_.latency() : psola_.latency();
+	return 1000.0 * (pitch + halfband_delay_ + limiter_.latency()) / sample_rate_;
 }
 
 int VoiceEngine::latency_samples() const
 {
-	return psola_.latency() + halfband_delay_ + limiter_.latency();
+	return pitch_latency() + halfband_delay_ + limiter_.latency();
 }
 
 float VoiceEngine::target_ratio() const
@@ -238,6 +266,22 @@ float VoiceEngine::target_ratio() const
 	if (a_bypass_.load(std::memory_order_relaxed) & kBypassPitch)
 		return 1.0f;
 	return std::exp2(depth_to_pitch_st(a_depth_.load(std::memory_order_relaxed)) / 12.0f);
+}
+
+// Both engines get their targets; the idle one is kept neutral so it stays cheap and ready
+void VoiceEngine::apply_pitch_targets()
+{
+	if (creative_) {
+		const bool off = a_bypass_.load(std::memory_order_relaxed) & kBypassPitch;
+		const float st = off ? 0.0f : 3.0f * depth_to_pitch_st(a_depth_.load(std::memory_order_relaxed));
+		stretch_.set_semitones(st);
+		stretch_.set_formant(target_formant());
+		psola_.set_ratio(1.0f); // still runs: its YIN feeds the voicing classifier and the formant base
+		psola_.set_formant(1.0f);
+	} else {
+		psola_.set_ratio(target_ratio());
+		psola_.set_formant(target_formant());
+	}
 }
 
 // Resonance belongs to the pitch stage: bypassing it keeps the formants too
@@ -269,8 +313,7 @@ void VoiceEngine::refresh_coefs()
 	on_sat_.set_target(on(b, kBypassSat));
 	on_comp_.set_target(on(b, kBypassComp));
 	on_lim_.set_target(on(b, kBypassLim));
-	psola_.set_ratio(target_ratio());
-	psola_.set_formant(target_formant());
+	apply_pitch_targets();
 
 	// Voice awareness: the treatment of the sound the chain is about to process
 	const SoundTreatment t = (b & kBypassAware)
@@ -311,8 +354,14 @@ float VoiceEngine::process(float in)
 	// Classify the input; the chain below works on the sample from the pitch stage's latency ago
 	voicing_.push(in, psola_.detector().voiced());
 	const bool aware = !(a_bypass_.load(std::memory_order_relaxed) & kBypassAware);
-	sound_ = voicing_.at(aware_delay_);
+	sound_ = voicing_.at(creative_ ? stretch_aware_delay_ : aware_delay_);
 	psola_.set_allowed(!aware || sound_treatment(voicing_.at(pitch_delay_), 1.0f, 0.0f, 0.0f).pitch);
+
+	// Engine switch requested: fade out, swap, fade back in (the latency changes, so no crossfade)
+	if (!switching_ && a_creative_.load(std::memory_order_relaxed) != creative_) {
+		switching_ = true;
+		switch_pos_ = switch_len_;
+	}
 
 	if (counter_ == 0)
 		refresh_coefs();
@@ -335,6 +384,27 @@ float VoiceEngine::process(float in)
 	const float aw_warmth = aw_warmth_.next(), aw_key = aw_key_.next(), aw_gain = aw_gain_.next();
 
 	float x = psola_.process(in);
+	if (creative_) {
+		if (psola_.detector().voiced())
+			stretch_.set_f0(psola_.detector().f0_hz());
+		x = stretch_.process(in);
+	}
+	if (switching_) {
+		// switch_pos_: switch_len_ .. 1 fading out, swap, then -switch_len_ .. -1 fading in
+		const float k = static_cast<float>(std::abs(switch_pos_)) / static_cast<float>(switch_len_);
+		x *= switch_pos_ > 0 ? k : 1.0f - k;
+		if (switch_pos_ == 1) {
+			creative_ = !creative_;
+			psola_.reset();
+			stretch_.reset();
+			apply_pitch_targets();
+			switch_pos_ = -switch_len_;
+		} else if (switch_pos_ == -1) {
+			switching_ = false;
+		} else {
+			switch_pos_ += switch_pos_ > 0 ? -1 : 1;
+		}
+	}
 
 	const float hp = hpf_.process(x);
 	x += k_hpf * (hp - x);

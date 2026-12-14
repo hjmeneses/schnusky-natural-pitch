@@ -76,6 +76,7 @@ private:
 	ResponseGraph *graph_ = nullptr;
 	QLabel *protection_value_ = nullptr;
 	QLabel *latency_value_ = nullptr;
+	double latency_ms_[2] = {}; // PSOLA, Creative
 	QLabel *gr_value_ = nullptr;
 	QLabel *pitch_value_ = nullptr;
 	QLabel *formant_value_ = nullptr;

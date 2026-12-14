@@ -1,0 +1,4 @@
+# Vendored code stays exactly as published
+DisableFormat: true
+SortIncludes: Never
+

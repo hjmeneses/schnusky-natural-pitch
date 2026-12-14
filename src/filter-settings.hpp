@@ -23,6 +23,7 @@ inline constexpr const char *threshold = "comp_threshold";
 inline constexpr const char *ceiling = "ceiling";
 inline constexpr const char *breath_reduction = "breath_reduction";
 inline constexpr const char *silence_gate = "silence_gate";
+inline constexpr const char *pitch_engine = "pitch_engine"; // "psola" or "creative"
 inline constexpr const char *bypass_awareness = "bypass_awareness";
 inline constexpr const char *bypass_pitch = "bypass_pitch";
 inline constexpr const char *bypass_hpf = "bypass_hpf";

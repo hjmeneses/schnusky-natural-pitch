@@ -5,6 +5,7 @@
 #include "psola-shifter.hpp"
 #include "saturator.hpp"
 #include "smoothed-param.hpp"
+#include "stretch-shifter.hpp"
 #include "voicing-detector.hpp"
 
 #include <atomic>
@@ -26,6 +27,8 @@ struct VoiceParams {
 	float ceiling_db = -1.0f;
 	float breath_reduction_db = 0.0f; // how much quieter breaths get (0 = off)
 	float silence_gate_db = 0.0f;     // how much quieter silence gets (0 = off)
+	bool creative =
+		false; // pitch engine: false = PSOLA (natural, ~19 ms), true = Stretch (to -12 st, high latency)
 	bool bypass_awareness = false;
 	bool bypass_pitch = false;
 	bool bypass_hpf = false;
@@ -38,7 +41,9 @@ struct VoiceParams {
 // What the macros turn into (pure functions, shared by the plugin and the tests)
 float depth_to_shelf_db(float depth);
 float depth_to_pitch_st(float depth);
-float resonance_to_formant(float resonance); // formant factor: 1 at 0 %, 0.85 (-15 %) at 100 %
+float resonance_to_formant(float resonance);
+// Pitch the engine applies for these parameters, in semitones (Creative stretches Depth to -12 st)
+float pitch_st(const VoiceParams &p); // formant factor: 1 at 0 %, 0.85 (-15 %) at 100 %
 float presence_to_bell_db(float presence);
 float naturalness_to_ratio(float naturalness);
 
@@ -71,12 +76,15 @@ public:
 	double sample_rate() const { return sample_rate_; }
 	int latency_samples() const;
 	double latency_ms() const { return 1000.0 * latency_samples() / sample_rate_; }
+	// Latency with a given pitch engine (for showing it before the change reaches the audio thread)
+	double latency_ms(bool creative) const;
 
 	// Delay of the half-band pair, measured once in prepare() with an impulse
 	int halfband_delay() const { return halfband_delay_; }
 
-	// Pitch stage alone, in samples
-	int pitch_latency() const { return psola_.latency(); }
+	// Pitch stage alone, in samples (of the engine selected now)
+	int pitch_latency() const;
+	bool creative() const { return a_creative_.load(std::memory_order_relaxed); }
 
 	// Detected F0 in Hz, 0 when unvoiced (audio thread)
 	float f0_hz() const { return psola_.detector().f0_hz(); }
@@ -98,6 +106,7 @@ private:
 	void refresh_coefs();
 	float target_ratio() const;
 	float target_formant() const;
+	void apply_pitch_targets();
 
 	// Parameters crossing threads: plain atomics, read once per sub-block
 	std::atomic<float> a_depth_{0.35f}, a_resonance_{0.25f}, a_naturalness_{0.9f}, a_warmth_{0.15f},
@@ -106,6 +115,7 @@ private:
 	std::atomic<float> a_threshold_{-22.0f}, a_ceiling_{-1.0f};
 	std::atomic<float> a_breath_db_{0.0f}, a_gate_db_{0.0f};
 	std::atomic<unsigned> a_bypass_{0};
+	std::atomic<bool> a_creative_{false};
 
 	double sample_rate_ = 48000.0;
 	int halfband_delay_ = 0;
@@ -124,6 +134,12 @@ private:
 	int pitch_delay_ = 0; // same for the pitch veto, which needs a longer fade
 
 	PsolaShifter psola_;
+	StretchShifter stretch_;
+	// Engine in use, and the switch between engines: fade out, swap and reset, fade back in
+	bool creative_ = false;
+	int switch_pos_ = 0, switch_len_ = 480;
+	bool switching_ = false;
+	int stretch_aware_delay_ = 0;
 	Biquad hpf_, shelf_, bell_;
 	Saturator saturator_;
 	Compressor compressor_;

@@ -23,6 +23,15 @@ add_library(${CMAKE_PROJECT_NAME} MODULE)
 find_package(libobs REQUIRED)
 target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE OBS::libobs)
 
+# Signalsmith Stretch for the Creative pitch mode (header-only, vendored; SYSTEM keeps its warnings out of -Werror)
+target_include_directories(
+  ${CMAKE_PROJECT_NAME}
+  SYSTEM
+  PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/third-party/signalsmith-stretch/include"
+    "${CMAKE_CURRENT_SOURCE_DIR}/third-party/signalsmith-linear/include"
+)
+
 if(ENABLE_FRONTEND_API)
   find_package(obs-frontend-api REQUIRED)
   target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE OBS::obs-frontend-api)
@@ -66,6 +75,8 @@ target_sources(
     src/audio/saturator.cpp
     src/audio/saturator.hpp
     src/audio/smoothed-param.hpp
+    src/audio/stretch-shifter.cpp
+    src/audio/stretch-shifter.hpp
     src/audio/voice-engine.cpp
     src/audio/voice-engine.hpp
     src/ui/editor/telemetry-buffer.hpp

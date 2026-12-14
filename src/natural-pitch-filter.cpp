@@ -46,6 +46,22 @@ bool macro_modified(obs_properties_t *, obs_property_t *, obs_data_t *s)
 	return mark_custom_if_changed(s);
 }
 
+// The latency line follows the engine chosen in the dialog (OBS has no way for a filter to report it)
+void set_latency_text(obs_property_t *lat, const Filter *f, bool creative)
+{
+	char info[200];
+	std::snprintf(info, sizeof info, obs_module_text(creative ? "Latency.ValueCreative" : "Latency.Value"),
+		      f ? f->engine.latency_ms(creative) : 0.0);
+	obs_property_set_description(lat, info);
+}
+
+bool engine_modified(obs_properties_t *props, obs_property_t *, obs_data_t *s)
+{
+	set_latency_text(obs_properties_get(props, S_LATENCY),
+			 static_cast<const Filter *>(obs_properties_get_param(props)), read_params(s).creative);
+	return true;
+}
+
 // --- Source callbacks ----------------------------------------------------------------------------
 
 const char *get_name(void *)
@@ -138,6 +154,7 @@ obs_properties_t *get_properties(void *data)
 {
 	auto *f = static_cast<Filter *>(data);
 	obs_properties_t *props = obs_properties_create();
+	obs_properties_set_param(props, f, nullptr); // for engine_modified
 
 #ifdef SNP_ENABLE_EDITOR
 	obs_properties_add_button2(props, "open_editor", obs_module_text("OpenEditor"), open_editor_clicked, f);
@@ -169,9 +186,8 @@ obs_properties_t *get_properties(void *data)
 	}
 
 	// Latency of the current mode, read only (OBS has no way for a filter to report it)
-	char info[160];
-	std::snprintf(info, sizeof info, obs_module_text("Latency.Value"), f ? f->engine.latency_ms() : 0.0);
-	obs_property_t *lat = obs_properties_add_text(props, S_LATENCY, info, OBS_TEXT_INFO);
+	obs_property_t *lat = obs_properties_add_text(props, S_LATENCY, "", OBS_TEXT_INFO);
+	set_latency_text(lat, f, f && f->engine.creative());
 	obs_property_set_long_description(lat, obs_module_text("Latency.Tip"));
 
 	obs_properties_t *adv = obs_properties_create();
@@ -189,6 +205,12 @@ obs_properties_t *get_properties(void *data)
 	p = obs_properties_add_int_slider(adv, key::silence_gate, obs_module_text("SilenceGate"), 0, 30, 1);
 	obs_property_int_set_suffix(p, " dB");
 	obs_property_set_long_description(p, obs_module_text("SilenceGate.Tip"));
+	obs_property_t *engine = obs_properties_add_list(adv, key::pitch_engine, obs_module_text("PitchEngine"),
+							 OBS_COMBO_TYPE_LIST, OBS_COMBO_FORMAT_STRING);
+	obs_property_list_add_string(engine, obs_module_text("PitchEngine.Psola"), "psola");
+	obs_property_list_add_string(engine, obs_module_text("PitchEngine.Creative"), "creative");
+	obs_property_set_long_description(engine, obs_module_text("PitchEngine.Tip"));
+	obs_property_set_modified_callback(engine, engine_modified);
 	p = obs_properties_add_bool(adv, key::bypass_awareness, obs_module_text("Bypass.Awareness"));
 	obs_property_set_long_description(p, obs_module_text("Bypass.Awareness.Tip"));
 	obs_properties_add_bool(adv, key::bypass_pitch, obs_module_text("Bypass.Pitch"));

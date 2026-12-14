@@ -186,10 +186,11 @@ EditorDialog::EditorDialog(obs_source_t *filter, std::shared_ptr<TelemetryBuffer
 	outer->addWidget(card);
 	outer->addWidget(build_footer());
 
-	// Latency depends only on the sample rate (and the fixed 70 Hz F0 floor): the same engine, prepared once
+	// Latency depends only on the sample rate and the pitch engine: the same engine, prepared once
 	VoiceEngine probe;
 	probe.prepare(sample_rate_);
-	latency_value_->setText(QStringLiteral("%1 ms").arg(probe.latency_ms(), 0, 'f', 2));
+	latency_ms_[0] = probe.latency_ms(false);
+	latency_ms_[1] = probe.latency_ms(true);
 
 	sync_from_settings();
 
@@ -530,9 +531,9 @@ void EditorDialog::sync_from_settings()
 	shown_ = p;
 
 	protection_value_->setText(QStringLiteral("%1 %").arg(obs_data_get_int(s, key::naturalness)));
-	pitch_value_->setText(p.bypass_pitch
-				      ? tr_("Editor.Off")
-				      : QStringLiteral("%1 st").arg(double(depth_to_pitch_st(p.depth)), 0, 'f', 1));
+	pitch_value_->setText(p.bypass_pitch ? tr_("Editor.Off")
+					     : QStringLiteral("%1 st").arg(double(pitch_st(p)), 0, 'f', 1));
+	latency_value_->setText(QStringLiteral("%1 ms").arg(latency_ms_[p.creative ? 1 : 0], 0, 'f', 2));
 	formant_value_->setText(
 		p.bypass_pitch ? tr_("Editor.Off")
 			       : QStringLiteral("%1 %").arg(100.0 * (double(resonance_to_formant(p.resonance)) - 1.0),

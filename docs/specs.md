@@ -165,7 +165,15 @@ Procesar distinto cada tipo de sonido.
 - *Resonance* 0–100 % = formantes ×1 a ×0.85, lineal. Solo en granos sonoros: fricativas, oclusivas, respiraciones y silencio salen intactos (el veto del Hito 3 también la apaga). El bypass del pitch apaga también la resonancia.
 - Presets: Natural 25 %, Broadcaster 30 %, Cinematic 45 %, Dark Voice 60 %.
 - Medido en vocal sintética (110 Hz, F1 700 / F2 1200 Hz): con ×0.85, F1 ×0.852–0.855 y F2 ×0.860, sin y con −2.5 st; F0 dentro de 0.1 %; nivel dentro de 1 dB. En voz TTS, la envolvente promedio de todo el habla se mueve ×0.895 (femenina) y ×0.910 (masculina) con 100 %; menos que ×0.85 porque las consonantes no se tocan.
-- Pendiente: la gráfica de envolvente LPC con F1–F3 en el editor y el modo Creative.
+
+**Implementación del modo Creative (2026-12-14):**
+
+- *Advanced* → **Motor de pitch**: Natural (PSOLA) o Creativo (Signalsmith Stretch 1.3.2 + Signalsmith Linear 0.6.6, MIT, en `third-party/`, solo encabezados y la FFT portable). En Creativo, *Depth* llega al triple: 0 / −3 / −7.5 / −12 st.
+- Bloque de 80 ms y salto de 20 ms (el preset de la librería usa 120 / 30 ms: ~50 ms más sin ganancia audible en voz), cálculo repartido entre muestras. **Latencia total 101.08 ms**, mostrada en las propiedades con el aviso "modo con latencia alta; compensa el video" y en el editor.
+- Formantes: `setFormantFactor(Resonance, compensatePitch = true)` y `setFormantBase` con el F0 de YIN (la librería lo pide como fracción de la frecuencia de muestreo, no en Hz). PSOLA sigue corriendo neutro para que YIN alimente al clasificador y a la base de formantes; el clasificador usa el retraso del motor activo.
+- Cambiar de motor en vivo: 10 ms de fundido de salida, cambio con reinicio de ambos motores y 10 ms de entrada (la latencia cambia, no se puede mezclar).
+- Medido: −7.50 / −12.00 st exactos en vocal sintética y en voz TTS (femenina 211 Hz y masculina 90 Hz); envolvente promedio de la voz ×0.99 con Resonance 0 y ×0.88–0.90 con 60 %. En vocal sintética de 180 Hz, F2 queda +11 % (la librería estima la envolvente con armónicos muy separados). 8 cambios de motor sobre un tono: paso máximo 0.0087 (un tono de 200 Hz da 0.0065).
+- Pendiente del Hito 4: la gráfica de envolvente LPC con F1–F3 en el editor.
 
 **Modo Creative (hasta −12 semitonos):**
 
