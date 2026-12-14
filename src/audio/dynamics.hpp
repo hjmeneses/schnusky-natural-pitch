@@ -10,8 +10,9 @@ public:
 	void prepare(double sample_rate);
 	void reset();
 
-	// Returns the gain (linear) to apply to this sample
-	float gain(float in, float threshold_db, float ratio, float knee_db, float makeup_db);
+	// Returns the gain (linear) to apply to this sample. key scales what the detector hears (1 = the input):
+	// below 1 a transient passes without pulling the gain down for the sound after it.
+	float gain(float in, float threshold_db, float ratio, float knee_db, float makeup_db, float key = 1.0f);
 
 	float reduction_db() const { return reduction_db_; }
 

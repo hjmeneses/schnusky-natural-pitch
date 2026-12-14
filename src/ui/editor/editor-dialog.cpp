@@ -416,13 +416,14 @@ QWidget *EditorDialog::build_advanced()
 		g->addWidget(l, r, 0);
 		g->addWidget(value, r, 1);
 	};
-	// Only values that exist up to milestone 2: formants appear with milestone 4
+	// Only values that exist up to milestone 3: formants appear with milestone 4
 	add_row(0, "Editor.Pitch", pitch_value_);
 	add_row(1, "Editor.F0", f0_value_);
-	add_row(2, "Editor.Protection", protection_value_);
-	add_row(3, "Editor.Latency", latency_value_);
-	add_row(4, "Editor.GainReduction", gr_value_);
-	add_row(5, "Ceiling", ceiling_value_);
+	add_row(2, "Editor.Sound", sound_value_);
+	add_row(3, "Editor.Protection", protection_value_);
+	add_row(4, "Editor.Latency", latency_value_);
+	add_row(5, "Editor.GainReduction", gr_value_);
+	add_row(6, "Ceiling", ceiling_value_);
 	body->addWidget(table, 0);
 
 	graph_ = new ResponseGraph(adv_body_);
@@ -541,6 +542,8 @@ void EditorDialog::on_tick()
 	TelemetryRecord r;
 	while (telemetry_->pop(r)) {
 		meter_->push(r);
+		if (r.sound >= 0 && r.sound < kSoundCount)
+			sound_votes_[size_t(r.sound)] += 1.0f;
 		if (r.f0_hz > 0.0f) {
 			f0_shown_ = r.f0_hz;
 			f0_hold_ = 15; // keep the last voiced value ~0.5 s through short gaps
@@ -552,6 +555,18 @@ void EditorDialog::on_tick()
 	f0_value_->setText(f0_hold_ > 0 ? QStringLiteral("%1 Hz").arg(double(f0_shown_), 0, 'f', 0)
 					: QStringLiteral("\u2014"));
 	gr_value_->setText(QStringLiteral("%1 dB").arg(double(meter_->gain_reduction_db()), 0, 'f', 1));
+
+	// Sound: the most frequent class of the last ~0.2 s, so the label is readable
+	static const char *const kSoundKeys[kSoundCount] = {"Sound.Silence", "Sound.Breath", "Sound.Fricative",
+							    "Sound.Plosive", "Sound.Nasal",  "Sound.Vowel"};
+	size_t best = 0;
+	for (size_t i = 0; i < sound_votes_.size(); ++i) {
+		if (sound_votes_[i] > sound_votes_[best])
+			best = i;
+	}
+	sound_value_->setText(sound_votes_[best] > 0.05f ? tr_(kSoundKeys[best]) : QStringLiteral("\u2014"));
+	for (float &v : sound_votes_)
+		v *= 0.75f;
 
 	// Pick up changes made in OBS's own properties panel (4 times a second is plenty)
 	if (++tick_ % 8 == 0)

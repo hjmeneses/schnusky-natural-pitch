@@ -1,4 +1,4 @@
-// Offline DSP tests for Natural Depth (Hito 1) and the pitch engine (Hito 2). No OBS, no framework: each check prints and counts.
+// Offline DSP tests for Natural Depth (Hito 1), the pitch engine (Hito 2) and voice awareness (Hito 3). No OBS, no framework: each check prints and counts.
 
 #include "../../src/audio/presets.hpp"
 #include "../../src/audio/voice-engine.hpp"
@@ -206,6 +206,84 @@ std::vector<float> run_shifter(const std::vector<float> &x, double fs, float rat
 	if (latency)
 		*latency = sh.latency();
 	return y;
+}
+
+// Band-limited noise (two high-pass and two low-pass biquads) at a given RMS
+std::vector<float> band_noise(double fs, double seconds, double lo, double hi, double rms, unsigned seed)
+{
+	std::mt19937 rng(seed);
+	std::normal_distribution<float> nd(0.0f, 1.0f);
+	snp::Biquad h1, h2, l1, l2;
+	h1.set_highpass(fs, lo, 0.7071);
+	h2.set_highpass(fs, lo, 0.7071);
+	l1.set_lowpass(fs, std::min(hi, fs * 0.45), 0.7071);
+	l2.set_lowpass(fs, std::min(hi, fs * 0.45), 0.7071);
+	std::vector<float> out(size_t(fs * seconds));
+	double sum = 0;
+	for (float &v : out) {
+		v = l2.process(l1.process(h2.process(h1.process(nd(rng)))));
+		sum += double(v) * v;
+	}
+	const float g = float(rms / std::sqrt(sum / double(out.size()) + 1e-30));
+	for (float &v : out)
+		v *= g;
+	return out;
+}
+
+std::vector<float> concat(std::initializer_list<std::vector<float>> parts)
+{
+	std::vector<float> out;
+	for (const auto &p : parts)
+		out.insert(out.end(), p.begin(), p.end());
+	return out;
+}
+
+// Class the detector gives each sample (as soon as it is decided)
+std::vector<snp::Sound> classify_all(const std::vector<float> &x, double fs)
+{
+	snp::VoicingDetector det;
+	det.prepare(fs);
+	snp::PitchDetectorYin yin;
+	yin.prepare(fs, 70.0, 400.0);
+	std::vector<float> ring(8192, 0.0f);
+	std::vector<snp::Sound> cls(x.size(), snp::Sound::Silence);
+	const int d = det.min_delay();
+	for (size_t i = 0; i < x.size(); ++i) {
+		ring[i & 8191] = x[i];
+		yin.push(x[i], ring.data(), 8191, (long long)i);
+		det.push(x[i], yin.voiced());
+		if (i >= size_t(d))
+			cls[i - size_t(d)] = det.at(d);
+	}
+	return cls;
+}
+
+double share(const std::vector<snp::Sound> &cls, double fs, double from_s, double to_s,
+	     std::initializer_list<snp::Sound> want)
+{
+	const size_t a = size_t(from_s * fs), b = std::min(cls.size(), size_t(to_s * fs));
+	size_t hit = 0;
+	for (size_t i = a; i < b; ++i)
+		hit += std::find(want.begin(), want.end(), cls[i]) != want.end() ? 1 : 0;
+	return b > a ? double(hit) / double(b - a) : 0.0;
+}
+
+std::vector<float> run_engine(const std::vector<float> &x, double fs, const snp::VoiceParams &p)
+{
+	snp::VoiceEngine e;
+	e.set_params(p);
+	e.prepare(fs);
+	std::vector<float> y(x);
+	e.process(y.data(), int(y.size()));
+	return y;
+}
+
+double rms_range(const std::vector<float> &x, size_t a, size_t b)
+{
+	double s = 0;
+	for (size_t i = a; i < b; ++i)
+		s += double(x[i]) * x[i];
+	return std::sqrt(s / double(std::max<size_t>(1, b - a)));
 }
 
 } // namespace
@@ -577,6 +655,122 @@ int main()
 		check(std::fabs(r.in_rms - 0.5f) < 1e-6f && std::fabs(r.out_peak - 0.25f) < 1e-6f &&
 			      r.gain_reduction_db == 3.0f,
 		      "Accumulator: RMS, peak and GR of a block", r.in_rms);
+	}
+
+	std::puts("\n-- Voice awareness (Hito 3) --");
+	for (double rate : {44100.0, 48000.0}) {
+		using snp::Sound;
+		char label[96];
+		const auto vowel = synth_vowel(rate, 120.0, 120.0, 0.5);
+
+		// Vowel, sibilant, vowel
+		const auto sib = band_noise(rate, 0.4, 4000.0, 9000.0, 0.05, 1);
+		auto cls = classify_all(concat({vowel, sib, vowel}), rate);
+		std::snprintf(label, sizeof label, "%.1f kHz: vowel classified as vowel", rate / 1000);
+		const double v_share = share(cls, rate, 0.1, 0.48, {Sound::Vowel});
+		check(v_share > 0.95, label, v_share);
+		std::snprintf(label, sizeof label, "%.1f kHz: sibilant classified as fricative", rate / 1000);
+		const double s_share = share(cls, rate, 0.52, 0.88, {Sound::Fricative, Sound::Plosive});
+		check(s_share > 0.95, label, s_share);
+		std::snprintf(label, sizeof label, "%.1f kHz: vowel after the sibilant is a vowel again", rate / 1000);
+		const double v2_share = share(cls, rate, 0.92, 1.38, {Sound::Vowel});
+		check(v2_share > 0.95, label, v2_share);
+
+		// Silence and a very low noise floor
+		cls = classify_all(concat({vowel, std::vector<float>(size_t(rate * 0.3), 0.0f),
+					   band_noise(rate, 0.3, 100.0, 10000.0, 0.0001, 2)}),
+				   rate);
+		std::snprintf(label, sizeof label, "%.1f kHz: silence and -80 dB noise are silence", rate / 1000);
+		const double sil = share(cls, rate, 0.55, 1.1, {Sound::Silence});
+		check(sil > 0.98, label, sil);
+
+		// Breath: quiet mid-band noise, ~28 dB under the voice
+		cls = classify_all(concat({vowel, band_noise(rate, 0.5, 400.0, 3000.0, 0.0028, 3)}), rate);
+		std::snprintf(label, sizeof label, "%.1f kHz: quiet mid-band noise is breath", rate / 1000);
+		const double br = share(cls, rate, 0.55, 0.98, {Sound::Breath});
+		check(br > 0.9, label, br);
+
+		// Plosive: a 10 ms broadband burst after a pause, then the vowel
+		auto burst = band_noise(rate, 0.010, 500.0, 10000.0, 0.08, 4);
+		cls = classify_all(concat({vowel, std::vector<float>(size_t(rate * 0.08), 0.0f), burst, vowel}), rate);
+		std::snprintf(label, sizeof label, "%.1f kHz: burst after a pause is a plosive", rate / 1000);
+		const double pl = share(cls, rate, 0.58, 0.60, {Sound::Plosive});
+		check(pl > 0.5, label, pl);
+
+		// Nasal murmur: one strong low resonance, ~10 dB under the vowels
+		auto nasal = synth_vowel(rate, 120.0, 120.0, 0.4, 250.0, 2200.0, 3300.0);
+		for (float &v : nasal)
+			v *= 0.3f;
+		cls = classify_all(concat({vowel, nasal}), rate);
+		std::snprintf(label, sizeof label, "%.1f kHz: nasal murmur is nasal", rate / 1000);
+		const double na = share(cls, rate, 0.55, 0.88, {Sound::Nasal});
+		check(na > 0.8, label, na);
+	}
+
+	{
+		// Phantom pitch: a sibilant over a faint hum. YIN only listens below 1.2 kHz and calls it voiced;
+		// without awareness PSOLA would chop the hiss into pitch-period grains (a buzz).
+		const double rate = 48000.0;
+		const auto vowel = synth_vowel(rate, 120.0, 120.0, 0.5);
+		auto sib = band_noise(rate, 0.6, 4000.0, 9000.0, 0.06, 5);
+		for (size_t i = 0; i < sib.size(); ++i)
+			sib[i] += float(0.01 * std::sin(2 * std::numbers::pi * 110.0 * double(i) / rate));
+		const auto x = concat({vowel, sib});
+		double voiced = 0;
+		median_f0(std::vector<float>(sib.begin(), sib.end()), rate, 0.05, &voiced);
+		check(voiced > 0.5, "Phantom-pitch case: YIN calls the hissy hum voiced", voiced);
+
+		snp::VoiceParams p;
+		p.depth = 1.0f;
+		p.naturalness = 1.0f;
+		snp::VoiceParams ref = p;
+		ref.bypass_pitch = true;
+		const auto y_ref = run_engine(x, rate, ref);
+		const auto y = run_engine(x, rate, p);
+		p.bypass_awareness = true;
+		const auto y_off = run_engine(x, rate, p);
+		ref.bypass_awareness = true;
+		const auto y_off_ref = run_engine(x, rate, ref);
+		auto err_db = [&](const std::vector<float> &a, const std::vector<float> &b) {
+			const size_t from = size_t(rate * 0.56) + 1000, to = x.size();
+			std::vector<float> d(a.size());
+			for (size_t i = 0; i < a.size(); ++i)
+				d[i] = a[i] - b[i];
+			return db(rms_range(d, from, to) / rms_range(b, from, to));
+		};
+		const double on = err_db(y, y_ref), off = err_db(y_off, y_off_ref);
+		check(off > -20.0, "Without awareness the sibilant gets shifted (buzz)", off);
+		check(on < -40.0, "With awareness the sibilant passes unshifted", on);
+
+		// Vowels are still shifted through the whole engine
+		snp::VoiceParams v;
+		v.depth = 0.7f;
+		const auto yv = run_engine(synth_vowel(rate, 110.0, 110.0, 1.0), rate, v);
+		const double f_out = median_f0(yv, rate, 0.3);
+		const double st = 12.0 * std::log2(f_out / 110.0);
+		check(std::fabs(st + 2.5) < 0.1, "Engine at depth 70 %: vowel shifted -2.5 st", st);
+	}
+
+	{
+		// Breath reduction and silence gate: the requested dB, only where they apply
+		const double rate = 48000.0;
+		const auto vowel = synth_vowel(rate, 120.0, 120.0, 0.6);
+		const auto x = concat({vowel, band_noise(rate, 0.6, 400.0, 3000.0, 0.0028, 6), vowel,
+				       band_noise(rate, 0.6, 100.0, 10000.0, 0.0002, 7)});
+		snp::VoiceParams p;
+		p.bypass_compressor = true; // the comparison is level against level
+		const auto y0 = run_engine(x, rate, p);
+		p.breath_reduction_db = 12.0f;
+		p.silence_gate_db = 20.0f;
+		const auto y1 = run_engine(x, rate, p);
+		auto ratio_db = [&](double a, double b) {
+			const size_t from = size_t(rate * a), to = size_t(rate * b);
+			return db(rms_range(y1, from, to) / rms_range(y0, from, to));
+		};
+		const double breath = ratio_db(0.7, 1.15), gate = ratio_db(1.9, 2.35), voice = ratio_db(1.3, 1.75);
+		check(breath < -9.0 && breath > -14.0, "Breath reduction 12 dB", breath);
+		check(gate < -16.0 && gate > -22.0, "Silence gate 20 dB", gate);
+		check(std::fabs(voice) < 0.3, "Voice untouched by breath reduction and gate", voice);
 	}
 
 	std::printf("\n%s (%d failure%s)\n", failures ? "FAILED" : "ALL PASSED", failures, failures == 1 ? "" : "s");

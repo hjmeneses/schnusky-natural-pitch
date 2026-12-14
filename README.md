@@ -6,13 +6,13 @@ Parte de **SchnuskySoft** — Independent Software Lab.
 
 ## Estado
 
-Hitos 1 (Natural Depth) y 2 (Pitch Engine) implementados, en pruebas. Consulta [`docs/specs.md`](docs/specs.md).
+Hitos 1 (Natural Depth), 2 (Pitch Engine) y 3 (Voice Awareness) implementados, en pruebas. Consulta [`docs/specs.md`](docs/specs.md).
 
 ## Hitos
 
 1. **Natural Depth** — EQ, saturación y dinámica, sin cambio de pitch (1.08 ms de latencia medida).
 2. **Pitch Engine** — TD-PSOLA de 0 a −4 semitonos con F0 por YIN (19.3 ms de latencia total medida, ≤ 30 ms objetivo).
-3. **Voice Awareness** — tratamiento distinto para vocales, consonantes y respiración.
+3. **Voice Awareness** — reconoce vocales, nasales, fricativas, oclusivas, respiraciones y silencio, y trata cada una distinto: sin cambio de pitch en S, F, P, T, K (no hay zumbido en las sibilantes), reducción de respiraciones y puerta de silencio opcionales. Sin latencia extra.
 4. **Resonance y Creative** — ajuste de formantes y modo de hasta −12 semitonos.
 
 ## Probar el DSP sin OBS
@@ -24,7 +24,7 @@ ctest --test-dir build_tests -C Release
 build_tests/Release/offline-render voz.wav salida.wav --preset cinematic
 ```
 
-`offline-render` corre el mismo motor que el filtro y quita su retraso, así que la salida queda alineada con la entrada para comparar A/B. Con `--bypass` da la referencia sin procesar y con `--no-pitch` solo la cadena de Natural Depth. Al terminar mide el F0 de la entrada y de la salida (dos detectores YIN iguales) e imprime el cambio de pitch real en semitonos.
+`offline-render` corre el mismo motor que el filtro y quita su retraso, así que la salida queda alineada con la entrada para comparar A/B. Con `--bypass` da la referencia sin procesar, con `--no-pitch` solo la cadena de Natural Depth y con `--no-aware` todo se trata como vocal. `--breath` y `--gate` (dB) prueban la reducción de respiraciones y la puerta, y `--classes archivo.txt` escribe qué sonido detectó en cada tramo. Al terminar mide el F0 de la entrada y de la salida (dos detectores YIN iguales), imprime el cambio de pitch real en semitonos y cuánto tiempo hubo de cada sonido.
 
 ## Licencia
 

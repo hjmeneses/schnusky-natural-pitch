@@ -28,9 +28,10 @@ void Compressor::reset()
 	reduction_db_ = 0.0f;
 }
 
-float Compressor::gain(float in, float threshold_db, float ratio, float knee_db, float makeup_db)
+float Compressor::gain(float in, float threshold_db, float ratio, float knee_db, float makeup_db, float key)
 {
-	ms_ = in * in + (ms_ - in * in) * rms_coef_;
+	const float k = in * key;
+	ms_ = k * k + (ms_ - k * k) * rms_coef_;
 	const float level_db = 10.0f * std::log10(ms_ + 1e-12f);
 
 	// Soft knee static curve: how many dB to take off at this level

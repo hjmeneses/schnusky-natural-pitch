@@ -5,6 +5,7 @@
 #include "psola-shifter.hpp"
 #include "saturator.hpp"
 #include "smoothed-param.hpp"
+#include "voicing-detector.hpp"
 
 #include <atomic>
 
@@ -22,6 +23,9 @@ struct VoiceParams {
 	float presence_hz = 3500.0f;
 	float comp_threshold_db = -22.0f;
 	float ceiling_db = -1.0f;
+	float breath_reduction_db = 0.0f; // how much quieter breaths get (0 = off)
+	float silence_gate_db = 0.0f;     // how much quieter silence gets (0 = off)
+	bool bypass_awareness = false;
 	bool bypass_pitch = false;
 	bool bypass_hpf = false;
 	bool bypass_eq = false;
@@ -35,6 +39,18 @@ float depth_to_shelf_db(float depth);
 float depth_to_pitch_st(float depth);
 float presence_to_bell_db(float presence);
 float naturalness_to_ratio(float naturalness);
+
+// How each kind of sound is treated (spec, Hito 3). Multipliers of the vowel settings: 1 = as a vowel.
+// protection (Naturalness) scales them from "everything like a vowel" (0) to the full table (1).
+struct SoundTreatment {
+	bool pitch = true;     // pitch shift allowed
+	float body = 1.0f;     // low shelf gain
+	float presence = 1.0f; // presence boost (cuts are kept)
+	float warmth = 1.0f;   // saturation drive
+	float key = 1.0f;      // what the compressor detector hears
+	float gain_db = 0.0f;  // extra gain (breath reduction, gate)
+};
+SoundTreatment sound_treatment(Sound s, float protection, float breath_reduction_db, float silence_gate_db);
 
 // TD-PSOLA pitch (Hito 2) followed by the Natural Depth chain (Hito 1): mono in, mono out, constant latency.
 // prepare() is the only place that may be slow; process() never allocates, locks or does I/O.
@@ -66,6 +82,9 @@ public:
 	// How much of the output is the shifted signal right now, 0..1 (0 = dry: unvoiced or no shift)
 	float pitch_wet() const { return psola_.wet(); }
 
+	// Kind of sound the output is playing right now (audio thread)
+	Sound sound() const { return sound_; }
+
 	// Compressor gain reduction right now, in dB (audio thread)
 	float gain_reduction_db() const { return compressor_.reduction_db(); }
 
@@ -81,6 +100,7 @@ private:
 	std::atomic<float> a_depth_{0.35f}, a_naturalness_{0.9f}, a_warmth_{0.15f}, a_presence_{0.5f};
 	std::atomic<float> a_shelf_hz_{160.0f}, a_presence_hz_{3500.0f};
 	std::atomic<float> a_threshold_{-22.0f}, a_ceiling_{-1.0f};
+	std::atomic<float> a_breath_db_{0.0f}, a_gate_db_{0.0f};
 	std::atomic<unsigned> a_bypass_{0};
 
 	double sample_rate_ = 48000.0;
@@ -91,6 +111,13 @@ private:
 	SmoothedParam shelf_hz_, bell_hz_;
 	// Crossfades for the per-stage bypasses (1 = stage on)
 	SmoothedParam on_hpf_, on_eq_, on_sat_, on_comp_, on_lim_;
+	// Voice awareness: per-sound multipliers, crossfaded in a few ms
+	SmoothedParam aw_body_, aw_presence_, aw_warmth_, aw_key_, aw_gain_;
+
+	VoicingDetector voicing_;
+	Sound sound_ = Sound::Silence;
+	int aware_delay_ = 0; // input delay of the sample the chain is processing, minus the anticipation
+	int pitch_delay_ = 0; // same for the pitch veto, which needs a longer fade
 
 	PsolaShifter psola_;
 	Biquad hpf_, shelf_, bell_;

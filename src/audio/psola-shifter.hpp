@@ -31,6 +31,10 @@ public:
 	// Target pitch ratio (2^(semitones/12)); smoothed inside. Audio thread.
 	void set_ratio(float ratio) { ratio_.set_target(ratio); }
 
+	// The voicing classifier can forbid the shift (sibilants, plosives...): the output fades to the dry
+	// signal even if YIN calls the segment voiced. Audio thread, any time.
+	void set_allowed(bool allowed) { allowed_ = allowed; }
+
 	float process(float in);
 
 	int latency() const { return latency_; }
@@ -78,6 +82,7 @@ private:
 	double s_next_ = 0.0; // next synthesis mark (output timeline)
 	float last_half_ = 240.0f;
 	float mix_target_ = 0.0f;
+	bool allowed_ = true;
 
 	SmoothedParam ratio_, mix_;
 

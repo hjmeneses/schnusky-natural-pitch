@@ -244,7 +244,7 @@ float PsolaShifter::process(float in)
 			g.active = false;
 	}
 
-	mix_.set_target(mix_target_);
+	mix_.set_target(allowed_ ? mix_target_ : 0.0f);
 	const float k = mix_.next();
 	return dry + k * (wet - dry);
 }

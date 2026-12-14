@@ -61,6 +61,8 @@ target_sources(
     src/audio/presets.hpp
     src/audio/psola-shifter.cpp
     src/audio/psola-shifter.hpp
+    src/audio/voicing-detector.cpp
+    src/audio/voicing-detector.hpp
     src/audio/saturator.cpp
     src/audio/saturator.hpp
     src/audio/smoothed-param.hpp

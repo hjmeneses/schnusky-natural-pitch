@@ -114,7 +114,8 @@ obs_audio_data *filter_audio(void *data, obs_audio_data *audio)
 			f->accumulator.add(m, y);
 	}
 	if (listening)
-		f->accumulator.flush(*f->telemetry, f->engine.gain_reduction_db(), f->engine.f0_hz());
+		f->accumulator.flush(*f->telemetry, f->engine.gain_reduction_db(), f->engine.f0_hz(),
+				     static_cast<int>(f->engine.sound()));
 	return audio;
 }
 
@@ -181,6 +182,14 @@ obs_properties_t *get_properties(void *data)
 	obs_property_float_set_suffix(p, " dB");
 	p = obs_properties_add_float_slider(adv, key::ceiling, obs_module_text("Ceiling"), -12.0, 0.0, 0.1);
 	obs_property_float_set_suffix(p, " dBFS");
+	p = obs_properties_add_int_slider(adv, key::breath_reduction, obs_module_text("BreathReduction"), 0, 24, 1);
+	obs_property_int_set_suffix(p, " dB");
+	obs_property_set_long_description(p, obs_module_text("BreathReduction.Tip"));
+	p = obs_properties_add_int_slider(adv, key::silence_gate, obs_module_text("SilenceGate"), 0, 30, 1);
+	obs_property_int_set_suffix(p, " dB");
+	obs_property_set_long_description(p, obs_module_text("SilenceGate.Tip"));
+	p = obs_properties_add_bool(adv, key::bypass_awareness, obs_module_text("Bypass.Awareness"));
+	obs_property_set_long_description(p, obs_module_text("Bypass.Awareness.Tip"));
 	obs_properties_add_bool(adv, key::bypass_pitch, obs_module_text("Bypass.Pitch"));
 	obs_properties_add_bool(adv, key::bypass_hpf, obs_module_text("Bypass.Hpf"));
 	obs_properties_add_bool(adv, key::bypass_eq, obs_module_text("Bypass.Eq"));

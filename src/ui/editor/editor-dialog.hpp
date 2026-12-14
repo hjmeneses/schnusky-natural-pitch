@@ -7,6 +7,7 @@
 
 #include <QDialog>
 
+#include <array>
 #include <functional>
 #include <memory>
 
@@ -76,6 +77,8 @@ private:
 	QLabel *gr_value_ = nullptr;
 	QLabel *pitch_value_ = nullptr;
 	QLabel *f0_value_ = nullptr;
+	QLabel *sound_value_ = nullptr;
+	std::array<float, kSoundCount> sound_votes_{};
 	float f0_shown_ = 0.0f;
 	int f0_hold_ = 0;
 	QLabel *ceiling_value_ = nullptr;

@@ -17,7 +17,15 @@ enum Bypass : unsigned {
 	kBypassComp = 1u << 3,
 	kBypassLim = 1u << 4,
 	kBypassPitch = 1u << 5,
+	kBypassAware = 1u << 6,
 };
+
+// The chain starts each sound change this much before the boundary (the classifier sees the input,
+// the output is the pitch stage's latency behind it)
+constexpr double kAwareAnticipationMs = 3.0;
+constexpr double kAwareFadeMs = 3.0;
+// The pitch crossfade (8 ms in PsolaShifter) is slower, so the veto starts earlier
+constexpr double kPitchAnticipationMs = 8.0;
 
 float lerp_table(const float *xs, const float *ys, int n, float x)
 {
@@ -76,6 +84,34 @@ float presence_to_bell_db(float presence)
 	return -3.0f + 8.0f * std::clamp(presence, 0.0f, 1.0f);
 }
 
+SoundTreatment sound_treatment(Sound s, float protection, float breath_reduction_db, float silence_gate_db)
+{
+	SoundTreatment t;
+	switch (s) {
+	case Sound::Vowel:
+		break;
+	case Sound::Nasal: // M, N: pitch, but less body (the murmur is already all low end)
+		t.body = 0.5f;
+		break;
+	case Sound::Fricative: // S, F, SH: no pitch, only dynamics and a moderate presence
+		t = {false, 0.0f, 0.5f, 0.0f, 1.0f, 0.0f};
+		break;
+	case Sound::Plosive: // P, T, K: the burst passes untouched and does not duck the vowel after it
+		t = {false, 0.0f, 0.5f, 0.0f, 0.25f, 0.0f};
+		break;
+	case Sound::Breath:
+		t = {false, 0.0f, 0.5f, 0.0f, 1.0f, -std::max(0.0f, breath_reduction_db)};
+		break;
+	case Sound::Silence:
+		t = {false, 1.0f, 1.0f, 0.0f, 1.0f, -std::max(0.0f, silence_gate_db)};
+		break;
+	}
+	const float p = std::clamp(protection, 0.0f, 1.0f);
+	for (float *m : {&t.body, &t.presence, &t.warmth, &t.key})
+		*m = 1.0f + p * (*m - 1.0f);
+	return t;
+}
+
 // More naturalness = gentler compression: 100 % -> 2:1, 0 % -> 4:1
 float naturalness_to_ratio(float naturalness)
 {
@@ -91,8 +127,16 @@ void VoiceEngine::prepare(double sample_rate)
 		p->prepare(sample_rate, 30.0);
 	for (SmoothedParam *p : {&on_hpf_, &on_eq_, &on_sat_, &on_comp_, &on_lim_})
 		p->prepare(sample_rate, 10.0);
+	for (SmoothedParam *p : {&aw_body_, &aw_presence_, &aw_warmth_, &aw_key_, &aw_gain_})
+		p->prepare(sample_rate, kAwareFadeMs);
 
 	psola_.prepare(sample_rate);
+	voicing_.prepare(sample_rate);
+	const auto ms = [sample_rate](double v) {
+		return static_cast<int>(std::lround(sample_rate * v * 0.001));
+	};
+	aware_delay_ = std::max(voicing_.min_delay(), psola_.latency() - ms(kAwareAnticipationMs));
+	pitch_delay_ = std::max(voicing_.min_delay(), psola_.latency() - ms(kPitchAnticipationMs));
 	saturator_.prepare();
 	compressor_.prepare(sample_rate);
 	limiter_.prepare(sample_rate, kLimiterLookaheadMs);
@@ -117,6 +161,10 @@ void VoiceEngine::reset()
 {
 	psola_.set_ratio(target_ratio());
 	psola_.reset();
+	voicing_.reset();
+	sound_ = Sound::Silence;
+	for (SmoothedParam *p : {&aw_body_, &aw_presence_, &aw_warmth_, &aw_key_, &aw_gain_})
+		p->reset(1.0f);
 	hpf_.reset();
 	shelf_.reset();
 	bell_.reset();
@@ -159,6 +207,8 @@ void VoiceEngine::set_params(const VoiceParams &p)
 	a_presence_hz_.store(p.presence_hz);
 	a_threshold_.store(p.comp_threshold_db);
 	a_ceiling_.store(p.ceiling_db);
+	a_breath_db_.store(p.breath_reduction_db);
+	a_gate_db_.store(p.silence_gate_db);
 	unsigned b = 0;
 	b |= p.bypass_hpf ? kBypassHpf : 0u;
 	b |= p.bypass_eq ? kBypassEq : 0u;
@@ -166,6 +216,7 @@ void VoiceEngine::set_params(const VoiceParams &p)
 	b |= p.bypass_compressor ? kBypassComp : 0u;
 	b |= p.bypass_limiter ? kBypassLim : 0u;
 	b |= p.bypass_pitch ? kBypassPitch : 0u;
+	b |= p.bypass_awareness ? kBypassAware : 0u;
 	a_bypass_.store(b);
 }
 
@@ -204,9 +255,21 @@ void VoiceEngine::refresh_coefs()
 	on_lim_.set_target(on(b, kBypassLim));
 	psola_.set_ratio(target_ratio());
 
+	// Voice awareness: the treatment of the sound the chain is about to process
+	const SoundTreatment t = (b & kBypassAware)
+					 ? SoundTreatment{}
+					 : sound_treatment(sound_, nat, a_breath_db_.load(std::memory_order_relaxed),
+							   a_gate_db_.load(std::memory_order_relaxed));
+	aw_body_.set_target(t.body);
+	aw_presence_.set_target(t.presence);
+	aw_warmth_.set_target(t.warmth);
+	aw_key_.set_target(t.key);
+	aw_gain_.set_target(std::pow(10.0f, t.gain_db / 20.0f));
+
 	// EQ coefficients follow the smoothed values (they are advanced per sample in process)
-	set_shelf(shelf_, sample_rate_, shelf_hz_.value(), shelf_db_.value());
-	set_bell(bell_, sample_rate_, bell_hz_.value(), bell_db_.value());
+	const float bell = bell_db_.value();
+	set_shelf(shelf_, sample_rate_, shelf_hz_.value(), shelf_db_.value() * aw_body_.value());
+	set_bell(bell_, sample_rate_, bell_hz_.value(), bell > 0.0f ? bell * aw_presence_.value() : bell);
 }
 
 double VoiceEngine::eq_response_db(const VoiceParams &p, double sample_rate, double f)
@@ -228,6 +291,12 @@ double VoiceEngine::eq_response_db(const VoiceParams &p, double sample_rate, dou
 
 float VoiceEngine::process(float in)
 {
+	// Classify the input; the chain below works on the sample from the pitch stage's latency ago
+	voicing_.push(in, psola_.detector().voiced());
+	const bool aware = !(a_bypass_.load(std::memory_order_relaxed) & kBypassAware);
+	sound_ = voicing_.at(aware_delay_);
+	psola_.set_allowed(!aware || sound_treatment(voicing_.at(pitch_delay_), 1.0f, 0.0f, 0.0f).pitch);
+
 	if (counter_ == 0)
 		refresh_coefs();
 	counter_ = (counter_ + 1) % kSubBlock;
@@ -244,6 +313,9 @@ float VoiceEngine::process(float in)
 	const float ceiling_db = ceiling_.next();
 	const float k_hpf = on_hpf_.next(), k_eq = on_eq_.next(), k_sat = on_sat_.next();
 	const float k_comp = on_comp_.next(), k_lim = on_lim_.next();
+	aw_body_.next();
+	aw_presence_.next();
+	const float aw_warmth = aw_warmth_.next(), aw_key = aw_key_.next(), aw_gain = aw_gain_.next();
 
 	float x = psola_.process(in);
 
@@ -253,10 +325,11 @@ float VoiceEngine::process(float in)
 	const float eq = bell_.process(shelf_.process(x));
 	x += k_eq * (eq - x);
 
-	x = saturator_.process(x, warmth * k_sat);
+	x = saturator_.process(x, warmth * k_sat * aw_warmth);
 
-	const float g = compressor_.gain(x, threshold, ratio, 6.0f, makeup);
+	const float g = compressor_.gain(x, threshold, ratio, 6.0f, makeup, aw_key);
 	x *= 1.0f + k_comp * (g - 1.0f);
+	x *= aw_gain;
 
 	float delayed = 0.0f;
 	const float limited = limiter_.process(x, std::pow(10.0f, ceiling_db / 20.0f), delayed);

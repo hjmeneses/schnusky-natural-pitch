@@ -16,6 +16,7 @@ add_library(
   "${DSP_DIR}/dynamics.cpp"
   "${DSP_DIR}/pitch-detector-yin.cpp"
   "${DSP_DIR}/psola-shifter.cpp"
+  "${DSP_DIR}/voicing-detector.cpp"
   "${DSP_DIR}/saturator.cpp"
   "${DSP_DIR}/voice-engine.cpp"
 )

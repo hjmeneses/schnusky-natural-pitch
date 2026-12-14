@@ -5,6 +5,9 @@
 //                  [--depth 0..100] [--warmth 0..100] [--presence 0..100] [--naturalness 0..100]
 //                  [--no-pitch] (Natural Depth only)
 //                  [--bypass]   (only the engine's delay, to line up an A/B pair)
+//                  [--breath dB] [--gate dB] (breath reduction, silence gate)
+//                  [--no-aware] (no voice awareness: every sound treated as a vowel)
+//                  [--classes file.txt] (the sound class of every run of the output, for checking by ear)
 //
 // Prints the median F0 that YIN finds in the input and in the output, to check the pitch shift.
 
@@ -23,13 +26,16 @@
 int main(int argc, char **argv)
 {
 	if (argc < 3) {
-		std::fprintf(stderr, "usage: offline-render in.wav out.wav [--preset name] [--depth N] [--warmth N] "
-				     "[--presence N] [--naturalness N] [--no-pitch] [--bypass]\n");
+		std::fprintf(stderr,
+			     "usage: offline-render in.wav out.wav [--preset name] [--depth N] [--warmth N] "
+			     "[--presence N] [--naturalness N] [--no-pitch] [--bypass] [--breath dB] [--gate dB] "
+			     "[--no-aware] [--classes file.txt]\n");
 		return 2;
 	}
 
 	snp::VoiceParams p = snp::preset_params(snp::Preset::Natural);
 	bool bypass = false;
+	std::string classes_path;
 	for (int i = 3; i < argc; ++i) {
 		const std::string a = argv[i];
 		auto next = [&]() -> float {
@@ -54,12 +60,21 @@ int main(int argc, char **argv)
 			p.bypass_pitch = true;
 		else if (a == "--bypass")
 			bypass = true;
+		else if (a == "--breath")
+			p.breath_reduction_db = next() * 100.0f;
+		else if (a == "--gate")
+			p.silence_gate_db = next() * 100.0f;
+		else if (a == "--no-aware")
+			p.bypass_awareness = true;
+		else if (a == "--classes" && i + 1 < argc)
+			classes_path = argv[++i];
 		else {
 			std::fprintf(stderr, "unknown option %s\n", a.c_str());
 			return 2;
 		}
 	}
 	if (bypass) {
+		p.bypass_awareness = true;
 		p.bypass_pitch = p.bypass_hpf = p.bypass_eq = p.bypass_saturation = p.bypass_compressor =
 			p.bypass_limiter = true;
 	}
@@ -93,6 +108,7 @@ int main(int argc, char **argv)
 	// One slot per 256 samples of the input timeline; the output is compared at the same content
 	std::vector<float> f0_in((frames + lat) / 256 + 1, 0.0f), f0_out((frames + lat) / 256 + 1, 0.0f);
 	std::vector<float> wet(f0_in.size(), 0.0f);
+	std::vector<snp::Sound> sound(f0_in.size(), snp::Sound::Silence);
 	long long out_pos = -1;
 
 	const auto t0 = std::chrono::steady_clock::now();
@@ -118,6 +134,7 @@ int main(int argc, char **argv)
 			if (out_pos % 256 == 0) {
 				f0_out[size_t(out_pos / 256)] = out_yin.f0_hz();
 				wet[size_t(out_pos / 256)] = engine.pitch_wet();
+				sound[size_t(out_pos / 256)] = engine.sound();
 			}
 			for (int c = 0; c < in.channels; ++c)
 				out.data[c][i - lat] = y;
@@ -169,5 +186,37 @@ int main(int argc, char **argv)
 		pct(in_hz, 0.5), int(shift.size()), voiced_in, pct(shift, 0.5), pct(shift, 0.1), pct(shift, 0.9));
 	std::printf("steady voiced frames (%d): median %+.2f st, p10 %+.2f, p90 %+.2f\n", int(steady.size()),
 		    pct(steady, 0.5), pct(steady, 0.1), pct(steady, 0.9));
+
+	// Voice awareness: time per sound, and how much pitch shift leaked into the sounds that must not get it
+	static const char *const kNames[snp::kSoundCount] = {"silence", "breath", "fricative",
+							     "plosive", "nasal",  "vowel"};
+	int count[snp::kSoundCount] = {}, leaked = 0, unpitched = 0;
+	const size_t used = std::min(sound.size(), frames / 256);
+	for (size_t k = 0; k < used; ++k) {
+		++count[int(sound[k])];
+		if (sound[k] == snp::Sound::Fricative || sound[k] == snp::Sound::Plosive ||
+		    sound[k] == snp::Sound::Breath) {
+			++unpitched;
+			leaked += wet[k] > 0.5f ? 1 : 0;
+		}
+	}
+	std::printf("sounds:");
+	for (int s = 0; s < snp::kSoundCount; ++s)
+		std::printf(" %s %.0f%%", kNames[s], 100.0 * count[s] / double(std::max<size_t>(1, used)));
+	std::printf(" | shifted (wet > 50 %%) in fricative/plosive/breath frames: %d of %d\n", leaked, unpitched);
+
+	if (!classes_path.empty()) {
+		if (FILE *f = std::fopen(classes_path.c_str(), "w")) {
+			size_t start = 0;
+			for (size_t k = 1; k <= used; ++k) {
+				if (k == used || sound[k] != sound[start]) {
+					std::fprintf(f, "%8.3f %8.3f %s\n", start * 256.0 / in.sample_rate,
+						     k * 256.0 / in.sample_rate, kNames[int(sound[start])]);
+					start = k;
+				}
+			}
+			std::fclose(f);
+		}
+	}
 	return 0;
 }

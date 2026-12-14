@@ -136,6 +136,14 @@ Procesar distinto cada tipo de sonido.
 - Tasa de cruces por cero.
 - Histéresis y transiciones con crossfade de 5–10 ms.
 
+**Implementación (2026-12-14):**
+
+- `VoicingDetector` clasifica la entrada en cuadros de 2.5 ms con una ventana de 10 ms: energía contra el nivel de habla (sube rápido, baja 2 dB/s), proporción bajo 400 Hz, proporción en 4–8 kHz, cruces por cero ponderados por energía, ataques (+15 dB contra los 15 ms anteriores) y la sonoridad de YIN.
+- Reglas: silencio < nivel − 38 dB; oclusiva = ataque ruidoso (se mantiene 15 ms); ruidoso (cruces > 2 kHz o > 20 % en 4–8 kHz) = fricativa; bajo, sin pitch y con cruces > 1 kHz = respiración; murmullo (> 70 % bajo 400 Hz y cruces < 450 Hz) entre 5 y 22 dB bajo el habla = nasal; lo demás, vocal. Un cambio de clase tiene que durar dos cuadros (5 ms), salvo la oclusiva.
+- **Sin latencia extra:** el clasificador ve la entrada y la cadena procesa la muestra de hace 18 ms (la latencia de PSOLA), así que cada transición empieza antes del borde: 3 ms antes para EQ, saturación, compresor y ganancia (fundido de 3 ms) y 8 ms antes para el bloqueo del pitch (fundido de 8 ms de PSOLA).
+- Tratamiento (con *Naturalness* al 100 %; a 0 % todo se trata como vocal): nasal = mitad de cuerpo; fricativa = sin pitch, cuerpo ni saturación y mitad de realce de presencia; oclusiva = igual y el detector del compresor la oye a ¼ para que el golpe no hunda la vocal siguiente; respiración = igual que fricativa más la reducción elegida; silencio = sin saturación más la puerta elegida. Reducción de respiraciones (0–24 dB) y puerta de silencio (0–30 dB) están en *Advanced*, apagadas por defecto.
+- Medido con `offline-render` en voz TTS (*Dark Voice*): cuadros con cambio de pitch dentro de fricativas, oclusivas o respiraciones, de 73 de 372 a 1 (voz femenina) y de 12 de 321 a 1 (masculina). El cambio en vocales estables no se mueve (−2.45 / −2.25 st con *Cinematic*). En voces sintéticas: una sibilante sobre un zumbido que YIN llama sonoro sale igual a la entrada (−42 dB de diferencia; sin el reconocimiento, +2 dB).
+
 **Criterio de salida:**
 
 - Sin "zumbido" ni pitch fantasma en sibilantes.
@@ -288,3 +296,4 @@ schnusky-natural-pitch/
 | Voces muy graves (< 70 Hz) suben la latencia | F0 mínimo configurable; advertencia en Advanced |
 | El desfase de lip sync molesta | Latencia visible y guía de compensación |
 | Artefactos de PSOLA en transiciones rápidas | Detector de sonoridad y crossfades (Hito 3) |
+| Una vocal clasificada como respiración pierde el pitch | La respiración exige silencio de YIN y cruces > 1 kHz; la reducción de respiraciones viene apagada |
