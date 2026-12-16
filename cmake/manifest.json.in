@@ -1,0 +1,16 @@
+{
+  "display_name": "Schnusky Natural Pitch",
+  "id": "com.github.hjmeneses.schnusky-natural-pitch",
+  "version": "@PLUGIN_VERSION@",
+  "authors": ["hjmeneses"],
+  "name": "schnusky-natural-pitch",
+  "description": "Native OBS Studio voice filter that adds natural depth and lowers pitch while preserving formants",
+  "os_arch": "windows-x64, macos, ubuntu-x86_64",
+  "urls": {
+    "repository": "https://github.com/hjmeneses/schnusky-natural-pitch",
+    "website": "https://github.com/hjmeneses/schnusky-natural-pitch",
+    "support": "https://github.com/hjmeneses/schnusky-natural-pitch/issues"
+  },
+  "has_banner": false,
+  "has_icon": false
+}
