@@ -192,6 +192,43 @@ Procesar distinto cada tipo de sonido.
 
 ---
 
+### Hito 5 — Entonación, A/B y escucha previa
+
+**Entonación (melodía del habla):**
+
+Escala cuánto sube y baja la voz alrededor de su propio tono central, sin mover el centro. Por debajo de 1× la voz suena más calmada y segura (locutor, narrador); por encima, más expresiva. No cambia quién habla: el centro y los formantes son los mismos, solo la melodía se aplana o se abre.
+
+- **Centro:** promedio en escala logarítmica del F0 de YIN en tramos sonoros, con constante de tiempo de ~3 s; arranca con el primer segundo de voz y no se mueve en pausas ni consonantes.
+- **Por grano de PSOLA:** `F0' = centro · (F0 / centro)^k`, y el ratio del grano es `(F0' / F0) · ratio de Depth`. Así *Depth* sigue bajando todo el registro y *Entonación* actúa encima. YIN y las marcas ya existen: **no suma latencia**.
+- **Rango 0.6–1.4×** (1× = sin cambio), limitado a propósito: más allá deja de sonar a la misma persona (aplanado total = voz de robot; abierto de más = actuado). La corrección por grano se limita además a ±3 st.
+- **Veto del Hito 3:** en fricativas, oclusivas y respiraciones no hay F0 fiable; ahí el ratio es el de *Depth* solo.
+- **Motor Creativo:** Stretch cambia la transposición por bloque (cada 20–40 ms), demasiado lento para seguir la melodía sílaba por sílaba. En Creativo, *Entonación* se oculta y vale 1×.
+- **Presets:** Natural 1.0×, Broadcaster 0.85×, Cinematic 0.8×, Dark Voice 0.85×. Valores de partida; se ajustan de oído con la voz real del usuario.
+- Va en *Advanced* (la interfaz principal se queda con sus cinco macros) y en el editor, donde la vista de formantes puede mostrar la curva de F0 de entrada contra la de salida.
+
+**A/B con atajo:**
+
+- Atajo de OBS **Natural Pitch: A/B** que cambia entre voz procesada y original **sin cambiar la latencia** (la ruta seca alineada ya existe para los fundidos), con fundido de 10 ms. Para comparar en vivo sin que se mueva el lip sync.
+
+**Grabar 5 s y escuchar (editor):**
+
+Escucharse en vivo con retraso engaña: el oído mezcla la voz por el cráneo con la procesada. El editor graba 5 s de la salida y los reproduce, para juzgar el sonido como lo oye el público.
+
+- Anillo de 5 s en el `SampleTap` del editor, reservado al abrir el editor, no en el callback.
+- Reproducción desde el hilo de la interfaz por la salida de audio predeterminada del sistema; no pasa por OBS ni por la transmisión.
+- Botones *Grabar 5 s*, *Escuchar* y *Escuchar original* (la entrada alineada, para comparar).
+
+**Criterio de salida:**
+
+- Con *Entonación* 1×, la salida es idéntica a la del Hito 4 (misma ruta, ratio sin cambio).
+- En voz sintética con entonación conocida (±3 st alrededor de 120 Hz), 0.8× deja ±2.4 st y el centro se mueve menos de 0.1 st.
+- Sin clics al mover *Entonación* en vivo ni al usar el atajo A/B.
+- Preset *Broadcaster* con 0.85× aprobado de oído con la voz real del usuario (no con TTS).
+
+La idea de la entonación, la de escucharse grabado y la del A/B con atajo vienen de [Xyron Voice Changer](https://github.com/Xyronb1/Xyron-Voice-Changer) (Apache-2.0). Solo se toman las ideas; el código es propio.
+
+---
+
 ## 4. Interfaz
 
 Dos capas: propiedades estándar de OBS (siempre disponibles) y un editor visual opcional en Qt6. El diseño, el mockup y las limitaciones están en [`ui-editor.md`](ui-editor.md).
@@ -223,6 +260,7 @@ Pitch con interpolación logarítmica; ganancias con interpolación lineal en dB
 
 - F0 mínimo / máximo
 - Motor de pitch: PSOLA / Stretch
+- Entonación 0.6–1.4× (desde el Hito 5; solo con PSOLA)
 - Frecuencias de shelf y bell
 - Umbral, ratio y tiempos del compresor
 - Bypass por etapa (para depuración)
@@ -316,3 +354,6 @@ schnusky-natural-pitch/
 | El desfase de lip sync molesta | Latencia visible y guía de compensación |
 | Artefactos de PSOLA en transiciones rápidas | Detector de sonoridad y crossfades (Hito 3) |
 | Una vocal clasificada como respiración pierde el pitch | La respiración exige silencio de YIN y cruces > 1 kHz; la reducción de respiraciones viene apagada |
+| *Entonación* sigue un error de octava de YIN y la voz pega un salto | Corrección por grano limitada a ±3 st; el seguimiento de octava ya descarta saltos a 2× o ½ |
+| El centro arranca mal en el primer segundo y la primera frase se mueve | El centro no corrige hasta tener 1 s de voz sonora; antes, *Entonación* vale 1× |
+| El Qt de OBS no trae Qt Multimedia para *Escuchar* | Reproducir con la API de audio del sistema (WASAPI, CoreAudio, PulseAudio/PipeWire) desde el editor |
